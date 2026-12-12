@@ -34,6 +34,15 @@ describe('refusedCommand: a shell command that writes a file the rules cannot se
     ['git log >'],
     ['git log > "x"'],
     ['npm test > report.txt'],
+    // `>&` followed by more than a stream's number names a file: bash writes `2file` here.
+    ['git log >&2file'],
+    ['git log 2>&1x'],
+    ['git log >&2"x"'],
+    ["git log >&2'x'"],
+    ['git log >&2\\x'],
+    ['git log >&2$X'],
+    ['git log >&-x'],
+    ['git log >&--'],
   ])('refuses a redirection to a file, from any command: %s', (command) => {
     expect(refusedCommand(command)).toMatch(/sends output to a file/);
   });
@@ -53,6 +62,11 @@ describe('refusedCommand: a shell command that writes a file the rules cannot se
     ['git log 2>/dev/null'],
     ['git log >/dev/null 2>&1'],
     ['git log 2>&1 | head -20'],
+    ['git log >&2'],
+    ['git log 2>&1;git status'],
+    ['git log >&2|cat'],
+    ['git log 3>&1-'],
+    ['git log >&-'],
     ['git show HEAD@{1}'],
     ['git log -- output.txt'],
     ["git log --format='%h $not-expanded'"],

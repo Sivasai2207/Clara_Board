@@ -266,8 +266,12 @@ export function refusedCommand(command: string): string | undefined {
         if (command.charAt(next) === '&') {
           let end = next + 1;
           while (/[0-9-]/.test(command.charAt(end))) end += 1;
-          // `>&2` copies another stream; `>&file` writes a file.
-          if (end > next + 1) next = end;
+          // `>&2` copies another stream and `>&-` closes one, but only when the word ends
+          // there: `>&2file`, `>&2"x"` and `>&-x` write a file named by the whole word.
+          const stream = command.slice(next + 1, end);
+          const after = command.charAt(end);
+          const ends = after === '' || /\s/.test(after) || ';&|()<>'.includes(after);
+          if (/^(?:[0-9]+-?|-)$/.test(stream) && ends) next = end;
           else {
             redirect = true;
             next += 1;
