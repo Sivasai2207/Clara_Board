@@ -409,8 +409,10 @@ gets through. Checks should not print secrets.
   itself more next time, gets no next attempt, and the ticket waits for a person. Clara never passes the flags that would load a repository's servers without asking
   (`--approve-mcps`, `--trust-folder`, `--skip-trust`). Rules for one of OpenCode's own agents
   in a trusted `opencode.json` are applied after Clara's and can widen them: trusting the file
-  is trusting what it allows. Claude Code reads none of these: Clara passes it
-  `--setting-sources user` and `--strict-mcp-config`.
+  is trusting what it allows. Claude Code reads none of these in a run: Clara passes it
+  `--setting-sources user` and `--strict-mcp-config`. A chat from `clara start` reads the
+  repository's `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json` only once
+  a person here trusted them, and is started without them until then (D-180).
 - **Tested by** each adapter's command, flag by flag and profile by profile, its rules or
   policy, its consent lock and its parser against the documented events
   (`test/unit/conductor/codex.test.ts`, `gemini.test.ts`, `antigravity.test.ts`,

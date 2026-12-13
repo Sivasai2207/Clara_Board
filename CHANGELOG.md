@@ -4,7 +4,7 @@ All notable changes to Clara. The format follows [Keep a Changelog](https://keep
 and versions follow [Semantic Versioning](https://semver.org). Once releases begin, this file
 is written by release-please from the commit history.
 
-## Unreleased
+## 1.1.0 (2026-12-12)
 
 ### Added
 
@@ -15,6 +15,16 @@ is written by release-please from the commit history.
   `clara/epic/<id>` and merge into it on approval, and approving the last one opens one pull
   request into the base branch, listing each ticket, or merges it. `clara land <epic>` lands one
   by hand. The default, `ticket`, is unchanged (#6).
+
+### Security
+
+- An interactive chat from `clara start` no longer loads the repository's own
+  `.claude/settings.json`, `.claude/settings.local.json` or `.mcp.json` until a person here
+  trusted them with `clara trust`. Until then it starts without them, as a headless run does,
+  and says so. A chat on another agent, such as Codex, is refused until the files that agent
+  loads by itself are trusted, as its runs are (D-180).
+- An agent's shell command such as `git log >&2file` is refused. Bash reads it as a write to a
+  file named `2file`; it was taken for a copy of another stream, like `>&2`.
 
 ### Fixed
 

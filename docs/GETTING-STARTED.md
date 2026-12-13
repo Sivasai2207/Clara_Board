@@ -47,7 +47,7 @@ pack it and install the tarball there:
 # in the Clara clone
 npm pack
 # in your project
-npm install --save-dev /path/to/Clara/clara-ipm-1.0.0.tgz
+npm install --save-dev /path/to/Clara/clara-ipm-1.1.0.tgz
 npx clara --version
 ```
 

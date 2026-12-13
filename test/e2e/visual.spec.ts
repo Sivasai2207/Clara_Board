@@ -43,6 +43,14 @@ const DATES = [
  * run to the next. Taken out of the picture, so the rest keeps its place; replay.spec.ts checks
  * every one of them.
  */
+/**
+ * Dates that words beside them are laid out after. Hidden, a date still keeps its width, and the
+ * width of "Nov 30 – Dec 13" is not that of "Dec 7 – Dec 20", so the sprint's tally beside it,
+ * or the chart's centred readout around the week, would move from one day to the next. Each is
+ * given the same words, still hidden, first.
+ */
+const SAME_WIDTH = ['.backlog-dates', '.chart-day'].join(', ');
+
 const MOMENTS = [
   '.replay-position',
   '.replay-changes',
@@ -52,7 +60,10 @@ const MOMENTS = [
 
 async function shoot(page: Page, name: string): Promise<void> {
   await page.evaluate(
-    ([dates, moments]) => {
+    ([dates, sameWidth, moments]) => {
+      for (const element of document.querySelectorAll<HTMLElement>(sameWidth)) {
+        element.textContent = 'Jan 1 – Jan 14';
+      }
       for (const element of document.querySelectorAll<HTMLElement | SVGElement>(dates)) {
         element.style.setProperty('visibility', 'hidden', 'important');
       }
@@ -63,7 +74,7 @@ async function shoot(page: Page, name: string): Promise<void> {
         element.style.setProperty('border-color', 'var(--clara-border)', 'important');
       }
     },
-    [DATES, MOMENTS] as const,
+    [DATES, SAME_WIDTH, MOMENTS] as const,
   );
   await expect(page).toHaveScreenshot(`${name}.png`);
 }

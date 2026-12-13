@@ -61,7 +61,10 @@ export async function boardCommands(context: Context): Promise<{
     commands: commandsToTrust(config, agents.values()),
     files: filesToTrust(
       checkoutOf(context),
-      adapters.flatMap((adapter) => adapter.projectFiles ?? []),
+      adapters.flatMap((adapter) => [
+        ...(adapter.projectFiles ?? []),
+        ...(adapter.chatFiles ?? []),
+      ]),
     ),
     notify: notifyToTrust(config),
   };

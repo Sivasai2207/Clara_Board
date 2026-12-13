@@ -51,8 +51,12 @@ test('a chart is read with the arrow keys, and its numbers are a table', async (
   await board.open(page, 'insights');
   const weeks = page.getByRole('figure', { name: 'Done each week' });
   const readout = weeks.locator('.chart-readout');
-  // At rest the readout names the week going, which is never whole.
-  await expect(readout).toContainText(/Week of \d+ \w+, so far/);
+  // At rest the readout names the week going. The window ends today, in UTC, so on a Sunday it
+  // holds the whole week, and on any other day the week so far.
+  const sunday = new Date().getUTCDay() === 0;
+  await expect(readout).toContainText(
+    sunday ? /Week of \d+ \w+ 2 points done/ : /Week of \d+ \w+, so far/,
+  );
   await expect(readout).toContainText('2 points done');
   await weeks.getByRole('radio', { name: 'Tickets' }).check();
   await expect(readout).toContainText('1 ticket done');

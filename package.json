@@ -1,6 +1,6 @@
 {
   "name": "clara-ipm",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Project management for software teams that work with coding agents. Guardrails and memory for AI-written code, living in your repo: a board of Markdown files in git, a web board, MCP for agents and a second brain of the project. No server. No database. No account. clara-ipm is Clara Intelligent Project Management.",
   "keywords": [
     "project-management",
