@@ -218,6 +218,12 @@ export interface AgentAdapter {
    */
   projectFiles?: readonly string[];
   /**
+   * The files of a repository the agent loads by itself in a chat a person opens with
+   * `clara start`, but that Clara's flags keep out of its headless runs. A chat loads them only
+   * once a person trusted what they hold, and starts without them until then (D-180).
+   */
+  chatFiles?: readonly string[];
+  /**
    * Whether the agent is installed here. An adapter whose command lives in its profile
    * (`custom`) is asked with that profile, and is never installed without one.
    */

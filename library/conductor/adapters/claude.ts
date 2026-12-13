@@ -35,6 +35,18 @@ import { type Probe, probe as runProbe } from '../probe.js';
 import { oneLine, toolSummary } from '../summary.js';
 import { refusalHook } from './common.js';
 
+/**
+ * What Claude Code loads from a repository by itself that can start programs: the project's
+ * settings, whose hooks, status line and helpers are commands, and its MCP servers. A headless
+ * run leaves all of them out with `--setting-sources user` and `--strict-mcp-config`; a chat
+ * loads them only once a person trusted them (D-180).
+ */
+export const CHAT_FILES: readonly string[] = [
+  '.claude/settings.json',
+  '.claude/settings.local.json',
+  '.mcp.json',
+];
+
 export interface ClaudeAdapterOptions {
   /** The command to run. Default `claude`. Tests point it at the fake agent. */
   command?: string;
@@ -388,6 +400,7 @@ export function claudeAdapter(options: ClaudeAdapterOptions = {}): AgentAdapter 
   return {
     id: 'claude',
     title: 'Claude Code',
+    chatFiles: CHAT_FILES,
     // A real run of Claude Code 2.1.332 went through it end to end on 2026-11-28 (docs/VERIFIED.md).
     experimental: false,
     capabilities: {

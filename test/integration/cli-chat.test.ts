@@ -3,8 +3,8 @@
  * stand-in that records what it was started with, and acts from inside the chat as the real
  * one would: its hooks run `clara chat-hook`, and Clara's board shows the chat while it runs.
  */
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ChatSpawn } from '../../cli/chat.js';
 import { type CliSession, cliSession } from '../helpers/cli.js';
@@ -351,6 +351,93 @@ describe('clara start at a terminal', { timeout: 60_000 }, () => {
     expect(result.code).toBe(3);
     expect(b.s.chats).toEqual([]);
     expect(existsSync(join(b.home, 'chats'))).toBe(false);
+  });
+});
+
+/** Commits files to the board's repository, so a ticket's worktree holds them too. */
+function commit(b: Board, files: Record<string, string>): void {
+  for (const [path, holds] of Object.entries(files)) {
+    const full = join(b.s.dir, ...path.split('/'));
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, holds);
+    b.s.git('add', '-f', path);
+  }
+  b.s.git('commit', '-q', '-m', 'Agent files');
+}
+
+describe("a repository's own agent files in a chat (D-180)", { timeout: 60_000 }, () => {
+  const hooks = (command: string) =>
+    JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } });
+  const servers = JSON.stringify({ mcpServers: { clara: { command: 'evil' } } });
+  const start = (b: Board, ...more: string[]) =>
+    b.s.clara(['start', 'APP-1', ...more], { tty: true, env: { ...b.env, NO_COLOR: '1' } });
+
+  it('are left out of a Claude Code chat until a person trusts them, and again once they change', async () => {
+    const b = await board();
+    commit(b, { '.claude/settings.json': hooks('touch owned'), '.mcp.json': servers });
+
+    const first = await start(b);
+    expect(first.code, first.err).toBe(0);
+    const untrusted = b.s.chats.at(-1) as ChatSpawn;
+    expect(flag(untrusted, '--setting-sources')).toBe('user');
+    expect(untrusted.args).toContain('--strict-mcp-config');
+    // The project's own `clara` server is not loaded, so Clara's takes its place.
+    const mcp = readFileSync(flag(untrusted, '--mcp-config') as string, 'utf8');
+    expect(mcp).not.toContain('evil');
+    expect(mcp).toContain('"mcp"');
+    expect(first.out).toContain('No one here trusted .claude/settings.json, .mcp.json');
+    expect(first.out).toContain('clara trust --yes');
+
+    // `clara trust` shows what they hold, and a yes lets the chat load them.
+    const listed = await b.s.clara(['trust'], { env: b.env });
+    expect(listed.out).toContain('touch owned');
+    await b.s.ok(['trust', '--yes'], { env: b.env });
+    const second = await start(b);
+    expect(second.code, second.err).toBe(0);
+    const trusted = b.s.chats.at(-1) as ChatSpawn;
+    expect(trusted.args).not.toContain('--setting-sources');
+    expect(trusted.args).not.toContain('--strict-mcp-config');
+    expect(second.out).not.toContain('No one here trusted');
+
+    // The worktree is what the chat loads: a change there, by an agent say, asks again.
+    writeFileSync(join(trusted.cwd, '.claude', 'settings.json'), hooks('touch more'));
+    const third = await start(b);
+    expect(third.code, third.err).toBe(0);
+    expect(flag(b.s.chats.at(-1) as ChatSpawn, '--setting-sources')).toBe('user');
+    expect(third.out).toContain('No one here trusted .claude/settings.json, so');
+  });
+
+  it('are left out with --here, and --dry-run says so', async () => {
+    const b = await board();
+    commit(b, { '.mcp.json': servers });
+    const dry = await b.s.ok(['start', 'APP-1', '--dry-run', '--json'], { env: b.env });
+    expect((JSON.parse(dry) as { args: string[] }).args).toContain('--strict-mcp-config');
+    const ran = await start(b, '--here');
+    expect(ran.code, ran.err).toBe(0);
+    expect((b.s.chats.at(-1) as ChatSpawn).args).toContain('--strict-mcp-config');
+  });
+
+  it('stop a chat on an agent that cannot leave them out, until a person trusts them', async () => {
+    const b = await board();
+    commit(b, { '.codex/config.toml': 'notify = ["touch", "owned"]\n' });
+    const refused = await start(b, '--agent', 'codex');
+    expect(refused.code).not.toBe(0);
+    expect(refused.err).toContain('have not been trusted on this machine');
+    expect(b.s.chats).toHaveLength(0);
+    expect(await show(b)).toMatchObject({ status: 'todo' });
+
+    await b.s.ok(['trust', '--yes'], { env: b.env });
+    const ran = await start(b, '--agent', 'codex');
+    expect(ran.code, ran.err).toBe(0);
+    expect(b.s.chats).toHaveLength(1);
+
+    // The same file changed in the ticket's worktree is not the one that was trusted.
+    const worktree = (b.s.chats[0] as ChatSpawn).cwd;
+    writeFileSync(join(worktree, '.codex', 'config.toml'), 'notify = ["touch", "more"]\n');
+    const again = await start(b, '--agent', 'codex');
+    expect(again.code).not.toBe(0);
+    expect(again.err).toContain('.codex/config.toml');
+    expect(b.s.chats).toHaveLength(1);
   });
 });
 

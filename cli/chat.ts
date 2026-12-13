@@ -12,11 +12,13 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { ALWAYS_DENIED, CLARA_SERVER } from '../library/conductor/adapters/claude.js';
+import { ALWAYS_DENIED, CHAT_FILES, CLARA_SERVER } from '../library/conductor/adapters/claude.js';
+import { builtInAdapters } from '../library/conductor/adapters/index.js';
 import { CHAT_BEAT_MS, chatStore } from '../library/conductor/chats.js';
+import { filesToTrust, type TrustedCommand, trustStore } from '../library/conductor/trust.js';
 import {
   isRunBranch,
   openWorktree,
@@ -264,6 +266,20 @@ export function chatSettings(base: string, hook: (state: string) => string, epic
   };
 }
 
+/**
+ * The files of `checkout` among `paths` that no one on this machine trusted, as they are now,
+ * for the repository at `root`.
+ */
+function untrustedFiles(
+  home: string,
+  root: string,
+  checkout: string,
+  paths: readonly string[],
+): TrustedCommand[] {
+  const trust = trustStore(home);
+  return filesToTrust(checkout, paths).filter((file) => !trust.isTrusted(root, [file]));
+}
+
 /** Whether the folder's own `.mcp.json` already starts Clara's MCP server. */
 function projectHasClara(cwd: string): boolean {
   try {
@@ -359,6 +375,9 @@ export async function runChat(context: Context, input: Record<string, unknown>):
 
   if (input.dry_run === true) {
     const cwd = here ? root : worktreeFolder(home, root, ticket.id);
+    // A worktree not made yet will hold what the repository holds.
+    const isolated =
+      claude && untrustedFiles(home, root, existsSync(cwd) ? cwd : root, CHAT_FILES).length > 0;
     const me = self();
     const args = claude
       ? claudeArgs({
@@ -367,7 +386,8 @@ export async function runChat(context: Context, input: Record<string, unknown>):
           title: `${ticket.id} ${ticket.title}`,
           session: resumes ? { resume: last?.claude_session as string } : { start: '<new>' },
           folder: join(home, 'chats', '<chat>'),
-          mcp: !projectHasClara(cwd),
+          mcp: isolated || !projectHasClara(cwd),
+          isolated,
           prompt: '<the ticket and its context>',
         })
       : otherChatArgs({
@@ -407,6 +427,13 @@ export async function runChat(context: Context, input: Record<string, unknown>):
   const board = await boardCommands(context);
   const all = everything(board);
   if (board.commands.length > 0) await ensureTrusted(context, board.commands, all);
+  // The files of the repository an agent other than Claude Code loads by itself: its chat
+  // starts only once a person trusted them, as its runs do (D-112).
+  const ownFiles = claude
+    ? []
+    : (builtInAdapters().find((adapter) => adapter.id === agent)?.projectFiles ?? []);
+  const own = untrustedFiles(home, root, root, ownFiles);
+  if (own.length > 0) await ensureTrusted(context, own, all);
 
   // The ticket's worktree, as a run has, or this checkout when asked or when there is no
   // commit to branch from yet.
@@ -444,6 +471,19 @@ export async function runChat(context: Context, input: Record<string, unknown>):
       }
       cwd = opened.path;
       onBranch = opened.branch;
+      // The worktree holds the base branch, which may hold other files than this checkout.
+      const strange = untrustedFiles(home, root, cwd, ownFiles);
+      if (strange.length > 0) {
+        throw fail(
+          'NOT_TRUSTED',
+          `The worktree of ${ticket.id} holds files ${name} would load by itself that no one here trusted: ${strange.map((file) => file.name).join(', ')}.`,
+          `Read them in ${cwd} with \`clara trust\`, then trust them with \`clara trust --yes\`.`,
+          {
+            ticket: ticket.id,
+            commands: strange.map(({ kind, name, run }) => ({ kind, name, run })),
+          },
+        );
+      }
     } catch (error) {
       if (!isClaraError(error) || error.code !== 'NOT_FOUND') throw error;
       // A repository with no commit on the base branch has nothing to branch from.
@@ -495,7 +535,11 @@ export async function runChat(context: Context, input: Record<string, unknown>):
       `${JSON.stringify(chatSettings(base, hook, target), null, 2)}\n`,
     );
   }
-  const mcp = claude && !projectHasClara(cwd);
+  // Claude Code loads the repository's own settings and MCP servers only once a person here
+  // trusted them; until then the chat starts without them, as a headless run does (D-180).
+  const leftOut = claude ? untrustedFiles(home, root, cwd, CHAT_FILES) : [];
+  const isolated = leftOut.length > 0;
+  const mcp = claude && (isolated || !projectHasClara(cwd));
   if (mcp) {
     writeFileSync(
       join(folder, 'mcp.json'),
@@ -528,6 +572,7 @@ export async function runChat(context: Context, input: Record<string, unknown>):
         session: resumes ? { resume: claudeSession } : { start: claudeSession },
         folder,
         mcp,
+        isolated,
         ...(pack !== undefined && { prompt: chatPrompt(pack, onBranch) }),
         ...(since !== undefined && { prompt: since }),
       })
@@ -546,6 +591,16 @@ export async function runChat(context: Context, input: Record<string, unknown>):
     context.out([
       `${p.bold(ticket.id)} opens in ${name}${model === undefined ? '' : ` on ${model}`}${effort === undefined ? '' : `, ${effort} effort`}${resumes ? ', carrying on its last chat' : ''}.`,
       p.dim(`  ${cwd}${onBranch === undefined ? '' : `, branch ${onBranch}`}`),
+      ...(isolated
+        ? [
+            p.yellow(
+              `  No one here trusted ${leftOut.map((file) => file.name).join(', ')}, so the chat starts without them.`,
+            ),
+            p.dim(
+              '  It has only Clara’s MCP server. Read them in that folder with `clara trust`, then trust them with `clara trust --yes`.',
+            ),
+          ]
+        : []),
       '',
     ]);
   }
@@ -609,6 +664,8 @@ export function claudeArgs(options: {
   session: { start: string } | { resume: string };
   folder: string;
   mcp: boolean;
+  /** Leave out the repository's own settings and MCP servers, which no one here trusted. */
+  isolated?: boolean;
   prompt?: string;
 }): string[] {
   return [
@@ -621,8 +678,10 @@ export function claudeArgs(options: {
       : ['--session-id', options.session.start]),
     '--append-system-prompt-file',
     join(options.folder, 'rules.md'),
+    ...(options.isolated === true ? ['--setting-sources', 'user'] : []),
     '--settings',
     join(options.folder, 'settings.json'),
+    ...(options.isolated === true ? ['--strict-mcp-config'] : []),
     ...(options.mcp ? ['--mcp-config', join(options.folder, 'mcp.json')] : []),
     ...(options.prompt === undefined ? [] : ['--', options.prompt]),
   ];
