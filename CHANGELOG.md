@@ -4,7 +4,7 @@ All notable changes to Clara. The format follows [Keep a Changelog](https://keep
 and versions follow [Semantic Versioning](https://semver.org). Once releases begin, this file
 is written by release-please from the commit history.
 
-## 1.1.0 (2026-12-07)
+## 1.1.0 (2026-12-12)
 
 ### Added
 
