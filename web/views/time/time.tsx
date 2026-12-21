@@ -12,9 +12,12 @@ import {
   type Worklog,
 } from '../../../library/time/model.js';
 import { Dialog } from '../../components/dialog.js';
+import { lazy } from '../../components/lazy.js';
 import { Button, Field } from '../../components/ui.js';
 import { PlusIcon } from '../../icons.js';
+import { actorName } from '../../lib/format.js';
 import { canChange, useClara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
 import { isRefusal } from '../../state/store.js';
 import { type Draft, LogDialog, Logs, token, useTime } from './common.js';
 
@@ -27,6 +30,11 @@ const dateLabel = (date: string) =>
     timeZone: 'UTC',
   });
 const TABS = ['Monthly', 'Weekly', 'Overview', 'Work logs', 'Roadmap'] as const;
+const OrgEffort = lazy(() =>
+  import('../organization/native-effort.js').then((m) => m.NativeEffort),
+);
+const TABS_WITH_EFFORT = [...TABS, 'Team effort', 'My effort'] as const;
+
 function csv(logs: Worklog[]) {
   const quote = (s: unknown) => {
     let x = String(s ?? '');
@@ -51,7 +59,16 @@ export function TimeView() {
   const { router } = clara;
   const { data, error, setData } = useTime();
   const [draft, setDraft] = useState<Draft>();
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Monthly');
+  const org = organizationProject();
+  const effortTab = org?.canManage ? 'Team effort' : 'My effort';
+  const tabs = org ? ([...TABS, effortTab] as const) : TABS;
+  const initialTab = router.route.value.params.view;
+  const [tab, setTab] = useState<(typeof TABS_WITH_EFFORT)[number]>(
+    org && (initialTab === 'team' || initialTab === 'my')
+      ? effortTab
+      : (TABS.find((t) => t.toLowerCase().replace(' ', '-') === initialTab) ?? 'Monthly'),
+  );
+
   const [selected, setSelected] = useState('');
   const [actor, setActor] = useState('');
   const [epic, setEpic] = useState('');
@@ -106,8 +123,7 @@ export function TimeView() {
     )
     .sort((a, b) => b.date.localeCompare(a.date));
   const daily = logs.filter(
-    (l) =>
-      (!cell || l.ticket === cell) && allocations(l, data.timezone).some((a) => a.date === day),
+    (l) => (!cell || l.ticket === cell) && allocations(l).some((a) => a.date === day),
   );
   const selectedRows = report.rows.filter(
     (r) => r.period > 0 || (allWeekTickets && !r.ticket.archived && r.ticket.type !== 'epic'),
@@ -120,7 +136,7 @@ export function TimeView() {
         <option value="">All</option>
         {items.map((x) => (
           <option key={x} value={x}>
-            {x}
+            {name === 'Person' ? actorName(x) : x}
           </option>
         ))}
       </select>
@@ -145,7 +161,7 @@ export function TimeView() {
   return (
     <div class="insights time-view">
       <nav class="time-actions time-tabs" aria-label="Time tracking views">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <Button
             key={t}
             kind={tab === t ? 'primary' : 'quiet'}
@@ -153,425 +169,452 @@ export function TimeView() {
             onClick={() => {
               setTab(t);
               setCell('');
+              if (org)
+                router.setParams({
+                  view:
+                    t === 'Team effort'
+                      ? 'team'
+                      : t === 'My effort'
+                        ? 'my'
+                        : t.toLowerCase().replace(' ', '-'),
+                });
             }}
           >
             {t}
           </Button>
         ))}
       </nav>
-      <div class="insights-bar time-bar">
-        <div class="time-actions time-period">
-          <Button aria-label="Previous period" onClick={() => move(-1)}>
-            ‹
-          </Button>
-          <strong>
-            {tab === 'Weekly'
-              ? `${week} – ${dayAdd(week, 6)}`
-              : new Date(`${first}T12:00:00Z`).toLocaleDateString('en-US', {
-                  month: 'long',
-                  year: 'numeric',
-                  timeZone: 'UTC',
-                })}
-          </strong>
-          <Button aria-label="Next period" onClick={() => move(1)}>
-            ›
-          </Button>
-          <Button
-            onClick={() => {
-              setSelected(data.today);
-              setCell('');
-              setCustomStart('');
-              setCustomEnd('');
-            }}
-          >
-            Today
-          </Button>
-          <input
-            aria-label="Choose month"
-            type="month"
-            class="input"
-            value={month}
-            onInput={(e) => {
-              if (e.currentTarget.value) {
-                setSelected(`${e.currentTarget.value}-01`);
-                setCell('');
-              }
-            }}
-          />
-        </div>
-        {edit && (
-          <div class="time-actions time-primary">
-            <Button
-              ref={addRef}
-              kind="primary"
-              icon={<PlusIcon />}
-              disabled={!canAdd}
-              aria-describedby={!canAdd ? 'time-future-reason' : 'time-selection'}
-              onClick={add}
-            >
-              Add time
-            </Button>
-            <Button kind="quiet" onClick={() => setSettings(true)}>
-              Time settings
-            </Button>
-          </div>
-        )}
-      </div>
-      <p id="time-selection" class="time-selection insights-span">
-        Selected: {dateLabel(addDate)}
-        {cell ? ` · ${cell}` : ''}
-      </p>
-      {edit ? (
-        !canAdd && (
-          <p id="time-future-reason" class="report-empty">
-            Select today or a past date to add time
-          </p>
-        )
+      {org && tab === effortTab ? (
+        <OrgEffort />
       ) : (
-        <p class="report-empty">Read-only time tracking</p>
-      )}
-      <div class="time-filters">
-        {select('Person', actor, setActor, allActors)}
-        {select(
-          'Epic',
-          epic,
-          setEpic,
-          data.tickets.filter((t) => t.type === 'epic').map((t) => t.id),
-        )}
-        {select('Sprint', sprint, setSprint, [
-          ...new Set(data.tickets.flatMap((t) => (t.sprint ? [t.sprint] : []))),
-        ])}
-        {select('Status', status, setStatus, [...new Set(data.tickets.map((t) => t.status))])}
-        {select('Label', label, setLabel, [...new Set(data.tickets.flatMap((t) => t.labels))])}
-        <Button
-          kind="quiet"
-          onClick={() => {
-            setActor('');
-            setEpic('');
-            setSprint('');
-            setStatus('');
-            setLabel('');
-            setQuery('');
-          }}
-        >
-          Clear filters
-        </Button>
-      </div>
-      {tab !== 'Monthly' && tab !== 'Weekly' && (
-        <div class="time-actions">
-          <label>
-            From{' '}
-            <input
-              class="input"
-              type="date"
-              value={customStart || first}
-              onInput={(e) => setCustomStart(e.currentTarget.value)}
-            />
-          </label>
-          <label>
-            To{' '}
-            <input
-              class="input"
-              type="date"
-              value={customEnd || last}
-              onInput={(e) => setCustomEnd(e.currentTarget.value)}
-            />
-          </label>
-        </div>
-      )}
-      <div class="report-stats time-kpis">
-        {[
-          ['Logged time', hm(report.total)],
-          ['Current completion', `${report.done} / ${report.count}`],
-          ['Current estimate', report.estimated ? hm(report.planned) : 'Not estimated'],
-          ['Remaining (lifetime)', report.estimated ? hm(report.remaining) : '—'],
-        ].map(([k, v]) => (
-          <div class="report-stat" key={k}>
-            <span class="report-stat-label">{k}</span>
-            <strong class="report-stat-value">{v}</strong>
-          </div>
-        ))}
-      </div>
-      {tab === 'Monthly' && (
-        <section class="report-section">
-          <h2 class="report-heading">Monthly calendar</h2>
-          <section
-            class="time-scroll time-calendar-scroll"
-            aria-label="Monthly calendar, scroll to see all days and week totals"
-          >
-            <div class="time-calendar">
-              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Week*'].map((x) => (
-                <div class="time-cal-head" key={x}>
-                  {x}
-                </div>
-              ))}
-              {months.flatMap((w) => [
-                ...w.map((d) => (
-                  <button
-                    type="button"
-                    key={d}
-                    class={`time-day ${d === day ? 'selected' : ''} ${d.slice(0, 7) !== month ? 'outside' : ''}`}
-                    aria-label={`${d} ${hm(total(d))}`}
-                    aria-pressed={d === day}
-                    onClick={() => {
-                      setSelected(d);
-                      setCell('');
-                    }}
-                  >
-                    <span>
-                      {Number(d.slice(8))}
-                      {d === data.today ? ' •' : ''}
-                    </span>
-                    <strong>{total(d) ? hm(total(d)) : '—'}</strong>
-                    <small>
-                      {report.entries.filter((e) => e.date === d).length || ''}
-                      {total(d) ? ' log(s)' : ''}
-                    </small>
-                    {report.entries
-                      .filter((e) => e.date === d)
-                      .slice(0, 3)
-                      .map((e) => (
-                        <span
-                          key={e.log.id}
-                          class="time-day-task"
-                          title={data.tickets.find((t) => t.id === e.log.ticket)?.title}
-                        >
-                          {e.log.ticket} · {hm(e.minutes)}
-                          <span class="time-day-title">
-                            {data.tickets.find((t) => t.id === e.log.ticket)?.title}
-                          </span>
-                        </span>
-                      ))}
-                  </button>
-                )),
-                <div key={`${w[0]}total`} class="time-week-total">
-                  {hm(w.reduce((s, d) => s + total(d), 0))}
-                  {data.target && <small>/ {hm(data.target)}</small>}
-                </div>,
-              ])}
+        <>
+          <div class="insights-bar time-bar">
+            <div class="time-actions time-period">
+              <Button aria-label="Previous period" onClick={() => move(-1)}>
+                ‹
+              </Button>
+              <strong>
+                {tab === 'Weekly'
+                  ? `${week} – ${dayAdd(week, 6)}`
+                  : new Date(`${first}T12:00:00Z`).toLocaleDateString('en-US', {
+                      month: 'long',
+                      year: 'numeric',
+                      timeZone: 'UTC',
+                    })}
+              </strong>
+              <Button aria-label="Next period" onClick={() => move(1)}>
+                ›
+              </Button>
+              <Button
+                onClick={() => {
+                  setSelected(data.today);
+                  setCell('');
+                  setCustomStart('');
+                  setCustomEnd('');
+                }}
+              >
+                Today
+              </Button>
+              <input
+                aria-label="Choose month"
+                type="month"
+                class="input"
+                value={month}
+                onInput={(e) => {
+                  if (e.currentTarget.value) {
+                    setSelected(`${e.currentTarget.value}-01`);
+                    setCell('');
+                  }
+                }}
+              />
             </div>
-          </section>
-          <p class="time-muted">* Week totals are in-month contributions · {data.timezone}</p>
-        </section>
-      )}
-      {tab === 'Weekly' && (
-        <section class="report-section">
-          <h2 class="report-heading">Weekly timesheet</h2>
-          <label>
-            <input
-              type="checkbox"
-              checked={allWeekTickets}
-              onChange={(e) => setAllWeekTickets(e.currentTarget.checked)}
-            />{' '}
-            Show all tickets (including empty rows)
-          </label>
-          <div class="time-scroll">
-            <table class="report-table time-week">
-              <thead>
-                <tr>
-                  <th>Ticket</th>
-                  {days.map((d) => (
-                    <th key={d}>{d.slice(5)}</th>
-                  ))}
-                  <th>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selectedRows.map((r) => (
-                  <tr key={r.ticket.id}>
-                    <th>
-                      <button type="button" class="time-link" onClick={() => open(r.ticket.id)}>
-                        {r.ticket.id}
-                      </button>
-                      <small>{r.ticket.title}</small>
-                    </th>
-                    {days.map((d) => (
-                      <td key={d}>
-                        <Button
-                          size="sm"
-                          kind="quiet"
-                          aria-label={`${r.ticket.id} ${d} ${hm(total(d, r.ticket.id))}`}
-                          aria-pressed={cell === r.ticket.id && day === d}
-                          onClick={() => {
-                            setSelected(d);
-                            setCell(r.ticket.id);
-                          }}
-                        >
-                          {total(d, r.ticket.id) ? hm(total(d, r.ticket.id)) : '—'}
-                        </Button>
-                      </td>
-                    ))}
-                    <td>{hm(r.period)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th>Total</th>
-                  {days.map((d) => (
-                    <td key={d}>{hm(total(d))}</td>
-                  ))}
-                  <td>{hm(report.total)}</td>
-                </tr>
-              </tfoot>
-            </table>
+            {edit && (
+              <div class="time-actions time-primary">
+                <Button
+                  ref={addRef}
+                  kind="primary"
+                  icon={<PlusIcon />}
+                  disabled={!canAdd}
+                  aria-describedby={!canAdd ? 'time-future-reason' : 'time-selection'}
+                  onClick={add}
+                >
+                  Add time
+                </Button>
+                {(!org || org.admin) && (
+                  <Button kind="quiet" onClick={() => setSettings(true)}>
+                    Time settings
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
-        </section>
-      )}
-      {(tab === 'Monthly' || tab === 'Weekly') && (
-        <section class="report-section">
-          <h2 class="report-heading report-heading-row time-day-heading">
-            <span>
-              {dateLabel(day)}
-              {cell ? ` · ${cell}` : ''}
-            </span>
-            <span class="report-count">{hm(total(day, cell || undefined))}</span>
-          </h2>
-          <Logs logs={daily} selectedDate={day} data={data} saved={setData} edit={setDraft} />
-        </section>
-      )}
-      {tab === 'Work logs' && (
-        <section class="report-section">
-          <div class="time-actions">
-            <input
-              class="input"
-              aria-label="Search logs"
-              placeholder="Search logs"
-              value={query}
-              onInput={(e) => setQuery(e.currentTarget.value)}
-            />
+          <p id="time-selection" class="time-selection insights-span">
+            Selected: {dateLabel(addDate)}
+            {cell ? ` · ${cell}` : ''}
+          </p>
+          {edit ? (
+            !canAdd && (
+              <p id="time-future-reason" class="report-empty">
+                Select today or a past date to add time
+              </p>
+            )
+          ) : (
+            <p class="report-empty">Read-only time tracking</p>
+          )}
+          <div class="time-filters">
+            {select('Person', actor, setActor, allActors)}
+            {select(
+              'Epic',
+              epic,
+              setEpic,
+              data.tickets.filter((t) => t.type === 'epic').map((t) => t.id),
+            )}
+            {select('Sprint', sprint, setSprint, [
+              ...new Set(data.tickets.flatMap((t) => (t.sprint ? [t.sprint] : []))),
+            ])}
+            {select('Status', status, setStatus, [...new Set(data.tickets.map((t) => t.status))])}
+            {select('Label', label, setLabel, [...new Set(data.tickets.flatMap((t) => t.labels))])}
             <Button
-              onClick={() =>
-                csv(
-                  report.entries
-                    .filter((e) => logs.some((l) => l.id === e.log.id))
-                    .map((e) => ({ ...e.log, date: e.date, minutes: e.minutes })),
-                )
-              }
+              kind="quiet"
+              onClick={() => {
+                setActor('');
+                setEpic('');
+                setSprint('');
+                setStatus('');
+                setLabel('');
+                setQuery('');
+              }}
             >
-              Export CSV
+              Clear filters
             </Button>
           </div>
-          <Logs logs={logs} data={data} saved={setData} edit={setDraft} />
-        </section>
-      )}
-      {tab === 'Overview' && (
-        <section class="report-section">
-          <h2 class="report-heading">Study by date</h2>
-          <div class="time-chart" role="img" aria-label="Daily study minutes">
-            {[...new Set(report.entries.map((e) => e.date))].sort().map((d) => (
-              <div key={d} title={`${d}: ${hm(total(d))}`}>
-                <span
-                  style={{
-                    height: `${Math.max(
-                      5,
-                      (100 * total(d)) / Math.max(1, ...report.entries.map((e) => total(e.date))),
-                    )}%`,
-                  }}
+          {tab !== 'Monthly' && tab !== 'Weekly' && (
+            <div class="time-actions">
+              <label>
+                From{' '}
+                <input
+                  class="input"
+                  type="date"
+                  value={customStart || first}
+                  onInput={(e) => setCustomStart(e.currentTarget.value)}
                 />
-                <small>{d.slice(5)}</small>
+              </label>
+              <label>
+                To{' '}
+                <input
+                  class="input"
+                  type="date"
+                  value={customEnd || last}
+                  onInput={(e) => setCustomEnd(e.currentTarget.value)}
+                />
+              </label>
+            </div>
+          )}
+          <div class="report-stats time-kpis">
+            {[
+              ['Logged time', hm(report.total)],
+              ['Current completion', `${report.done} / ${report.count}`],
+              ['Current estimate', report.estimated ? hm(report.planned) : 'Not estimated'],
+              ['Remaining (lifetime)', report.estimated ? hm(report.remaining) : '—'],
+            ].map(([k, v]) => (
+              <div class="report-stat" key={k}>
+                <span class="report-stat-label">{k}</span>
+                <strong class="report-stat-value">{v}</strong>
               </div>
             ))}
           </div>
-          <h2 class="report-heading">Task breakdown</h2>
-          <label>
-            Sort{' '}
-            <select class="select" value={sort} onChange={(e) => setSort(e.currentTarget.value)}>
-              <option value="ticket">Ticket</option>
-              <option value="time">Time in period</option>
-              <option value="remaining">Remaining</option>
-            </select>
-          </label>
-          <div class="time-scroll">
-            <table class="report-table">
-              <thead>
-                <tr>
-                  <th>Ticket</th>
-                  <th>Status</th>
-                  <th>Estimate</th>
-                  <th>Period</th>
-                  <th>Lifetime</th>
-                  <th>Remaining</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...report.rows]
-                  .sort((a, b) =>
-                    sort === 'time'
-                      ? b.period - a.period
-                      : sort === 'remaining'
-                        ? (b.remaining ?? 0) - (a.remaining ?? 0)
-                        : a.ticket.id.localeCompare(b.ticket.id),
-                  )
-                  .map((r) => (
-                    <tr key={r.ticket.id}>
-                      <td>
-                        <button type="button" class="time-link" onClick={() => open(r.ticket.id)}>
-                          {r.ticket.id} · {r.ticket.title}
-                        </button>
-                      </td>
-                      <td>{r.ticket.status}</td>
-                      <td>{r.ticket.estimate_minutes ? hm(r.ticket.estimate_minutes) : '—'}</td>
-                      <td>{hm(r.period)}</td>
-                      <td>{hm(r.lifetime)}</td>
-                      <td>{r.remaining === undefined ? '—' : hm(r.remaining)}</td>
+          {tab === 'Monthly' && (
+            <section class="report-section">
+              <h2 class="report-heading">Monthly calendar</h2>
+              <section
+                class="time-scroll time-calendar-scroll"
+                aria-label="Monthly calendar, scroll to see all days and week totals"
+              >
+                <div class="time-calendar">
+                  {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Week*'].map((x) => (
+                    <div class="time-cal-head" key={x}>
+                      {x}
+                    </div>
+                  ))}
+                  {months.flatMap((w) => [
+                    ...w.map((d) => (
+                      <button
+                        type="button"
+                        key={d}
+                        class={`time-day ${d === day ? 'selected' : ''} ${d.slice(0, 7) !== month ? 'outside' : ''}`}
+                        aria-label={`${d} ${hm(total(d))}`}
+                        aria-pressed={d === day}
+                        onClick={() => {
+                          setSelected(d);
+                          setCell('');
+                        }}
+                      >
+                        <span>
+                          {Number(d.slice(8))}
+                          {d === data.today ? ' •' : ''}
+                        </span>
+                        <strong>{total(d) ? hm(total(d)) : '—'}</strong>
+                        <small>
+                          {report.entries.filter((e) => e.date === d).length || ''}
+                          {total(d) ? ' log(s)' : ''}
+                        </small>
+                        {report.entries
+                          .filter((e) => e.date === d)
+                          .slice(0, 3)
+                          .map((e) => (
+                            <span
+                              key={e.log.id}
+                              class="time-day-task"
+                              title={data.tickets.find((t) => t.id === e.log.ticket)?.title}
+                            >
+                              {e.log.ticket} · {hm(e.minutes)}
+                              <span class="time-day-title">
+                                {data.tickets.find((t) => t.id === e.log.ticket)?.title}
+                              </span>
+                            </span>
+                          ))}
+                      </button>
+                    )),
+                    <div key={`${w[0]}total`} class="time-week-total">
+                      {hm(w.reduce((s, d) => s + total(d), 0))}
+                      {data.target && <small>/ {hm(data.target)}</small>}
+                    </div>,
+                  ])}
+                </div>
+              </section>
+              <p class="time-muted">* Week totals are in-month contributions · {data.timezone}</p>
+            </section>
+          )}
+          {tab === 'Weekly' && (
+            <section class="report-section">
+              <h2 class="report-heading">Weekly timesheet</h2>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={allWeekTickets}
+                  onChange={(e) => setAllWeekTickets(e.currentTarget.checked)}
+                />{' '}
+                Show all tickets (including empty rows)
+              </label>
+              <div class="time-scroll">
+                <table class="report-table time-week">
+                  <thead>
+                    <tr>
+                      <th>Ticket</th>
+                      {days.map((d) => (
+                        <th key={d}>{d.slice(5)}</th>
+                      ))}
+                      <th>Total</th>
                     </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                  </thead>
+                  <tbody>
+                    {selectedRows.map((r) => (
+                      <tr key={r.ticket.id}>
+                        <th>
+                          <button type="button" class="time-link" onClick={() => open(r.ticket.id)}>
+                            {r.ticket.id}
+                          </button>
+                          <small>{r.ticket.title}</small>
+                        </th>
+                        {days.map((d) => (
+                          <td key={d}>
+                            <Button
+                              size="sm"
+                              kind="quiet"
+                              aria-label={`${r.ticket.id} ${d} ${hm(total(d, r.ticket.id))}`}
+                              aria-pressed={cell === r.ticket.id && day === d}
+                              onClick={() => {
+                                setSelected(d);
+                                setCell(r.ticket.id);
+                              }}
+                            >
+                              {total(d, r.ticket.id) ? hm(total(d, r.ticket.id)) : '—'}
+                            </Button>
+                          </td>
+                        ))}
+                        <td>{hm(r.period)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th>Total</th>
+                      {days.map((d) => (
+                        <td key={d}>{hm(total(d))}</td>
+                      ))}
+                      <td>{hm(report.total)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </section>
+          )}
+          {(tab === 'Monthly' || tab === 'Weekly') && (
+            <section class="report-section">
+              <h2 class="report-heading report-heading-row time-day-heading">
+                <span>
+                  {dateLabel(day)}
+                  {cell ? ` · ${cell}` : ''}
+                </span>
+                <span class="report-count">{hm(total(day, cell || undefined))}</span>
+              </h2>
+              <Logs logs={daily} selectedDate={day} data={data} saved={setData} edit={setDraft} />
+            </section>
+          )}
+          {tab === 'Work logs' && (
+            <section class="report-section">
+              <div class="time-actions">
+                <input
+                  class="input"
+                  aria-label="Search logs"
+                  placeholder="Search logs"
+                  value={query}
+                  onInput={(e) => setQuery(e.currentTarget.value)}
+                />
+                <Button
+                  onClick={() =>
+                    csv(
+                      report.entries
+                        .filter((e) => logs.some((l) => l.id === e.log.id))
+                        .map((e) => ({ ...e.log, date: e.date, minutes: e.minutes })),
+                    )
+                  }
+                >
+                  Export CSV
+                </Button>
+              </div>
+              <Logs logs={logs} data={data} saved={setData} edit={setDraft} />
+            </section>
+          )}
+          {tab === 'Overview' && (
+            <section class="report-section">
+              <h2 class="report-heading">Study by date</h2>
+              <div class="time-chart" role="img" aria-label="Daily study minutes">
+                {[...new Set(report.entries.map((e) => e.date))].sort().map((d) => (
+                  <div key={d} title={`${d}: ${hm(total(d))}`}>
+                    <span
+                      style={{
+                        height: `${Math.max(
+                          5,
+                          (100 * total(d)) /
+                            Math.max(1, ...report.entries.map((e) => total(e.date))),
+                        )}%`,
+                      }}
+                    />
+                    <small>{d.slice(5)}</small>
+                  </div>
+                ))}
+              </div>
+              <h2 class="report-heading">Task breakdown</h2>
+              <label>
+                Sort{' '}
+                <select
+                  class="select"
+                  value={sort}
+                  onChange={(e) => setSort(e.currentTarget.value)}
+                >
+                  <option value="ticket">Ticket</option>
+                  <option value="time">Time in period</option>
+                  <option value="remaining">Remaining</option>
+                </select>
+              </label>
+              <div class="time-scroll">
+                <table class="report-table">
+                  <thead>
+                    <tr>
+                      <th>Ticket</th>
+                      <th>Status</th>
+                      <th>Estimate</th>
+                      <th>Period</th>
+                      <th>Lifetime</th>
+                      <th>Remaining</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...report.rows]
+                      .sort((a, b) =>
+                        sort === 'time'
+                          ? b.period - a.period
+                          : sort === 'remaining'
+                            ? (b.remaining ?? 0) - (a.remaining ?? 0)
+                            : a.ticket.id.localeCompare(b.ticket.id),
+                      )
+                      .map((r) => (
+                        <tr key={r.ticket.id}>
+                          <td>
+                            <button
+                              type="button"
+                              class="time-link"
+                              onClick={() => open(r.ticket.id)}
+                            >
+                              {r.ticket.id} · {r.ticket.title}
+                            </button>
+                          </td>
+                          <td>{r.ticket.status}</td>
+                          <td>{r.ticket.estimate_minutes ? hm(r.ticket.estimate_minutes) : '—'}</td>
+                          <td>{hm(r.period)}</td>
+                          <td>{hm(r.lifetime)}</td>
+                          <td>{r.remaining === undefined ? '—' : hm(r.remaining)}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+          {tab === 'Roadmap' && (
+            <section class="report-section">
+              <h2 class="report-heading">Current roadmap</h2>
+              {[
+                ...new Set(
+                  tickets
+                    .filter((t) => t.type !== 'epic')
+                    .map((t) => scopeEpic(t, data.tickets) ?? 'Unassigned'),
+                ),
+              ].map((g) => {
+                const group = tickets.filter(
+                  (t) => (scopeEpic(t, data.tickets) ?? 'Unassigned') === g || t.id === g,
+                );
+                const r = summarize(data, start, end, group, actor);
+                return (
+                  <details key={g} open>
+                    <summary>
+                      {g} · {tickets.find((t) => t.id === g)?.title ?? ''} · {r.done}/{r.count} done
+                      · {r.count ? Math.round((r.done / r.count) * 100) : 0}% · {hm(r.total)} logged
+                      ·{' '}
+                      {r.estimated
+                        ? `${hm(r.planned)} estimate / ${hm(r.remaining)} remaining`
+                        : 'Not estimated'}
+                    </summary>
+                    <ul>
+                      {r.rows.map((x) => (
+                        <li key={x.ticket.id}>
+                          <button type="button" class="time-link" onClick={() => open(x.ticket.id)}>
+                            {x.ticket.id} {x.ticket.title}
+                          </button>{' '}
+                          · {x.ticket.status} · {hm(x.period)} period / {hm(x.lifetime)} lifetime
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                );
+              })}
+            </section>
+          )}
+          {draft && (
+            <LogDialog
+              draft={draft}
+              data={data}
+              saved={setData}
+              close={() => {
+                setDraft(undefined);
+                if (!draft.log) requestAnimationFrame(() => addRef.current?.focus());
+              }}
+            />
+          )}
+          {settings && <Settings data={data} saved={setData} close={() => setSettings(false)} />}
+        </>
       )}
-      {tab === 'Roadmap' && (
-        <section class="report-section">
-          <h2 class="report-heading">Current roadmap</h2>
-          {[
-            ...new Set(
-              tickets
-                .filter((t) => t.type !== 'epic')
-                .map((t) => scopeEpic(t, data.tickets) ?? 'Unassigned'),
-            ),
-          ].map((g) => {
-            const group = tickets.filter(
-              (t) => (scopeEpic(t, data.tickets) ?? 'Unassigned') === g || t.id === g,
-            );
-            const r = summarize(data, start, end, group, actor);
-            return (
-              <details key={g} open>
-                <summary>
-                  {g} · {tickets.find((t) => t.id === g)?.title ?? ''} · {r.done}/{r.count} done ·{' '}
-                  {r.count ? Math.round((r.done / r.count) * 100) : 0}% · {hm(r.total)} logged ·{' '}
-                  {r.estimated
-                    ? `${hm(r.planned)} estimate / ${hm(r.remaining)} remaining`
-                    : 'Not estimated'}
-                </summary>
-                <ul>
-                  {r.rows.map((x) => (
-                    <li key={x.ticket.id}>
-                      <button type="button" class="time-link" onClick={() => open(x.ticket.id)}>
-                        {x.ticket.id} {x.ticket.title}
-                      </button>{' '}
-                      · {x.ticket.status} · {hm(x.period)} period / {hm(x.lifetime)} lifetime
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            );
-          })}
-        </section>
-      )}
-      {draft && (
-        <LogDialog
-          draft={draft}
-          data={data}
-          saved={setData}
-          close={() => {
-            setDraft(undefined);
-            if (!draft.log) requestAnimationFrame(() => addRef.current?.focus());
-          }}
-        />
-      )}
-      {settings && <Settings data={data} saved={setData} close={() => setSettings(false)} />}
     </div>
   );
 }

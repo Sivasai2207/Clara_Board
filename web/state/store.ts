@@ -32,6 +32,7 @@ import {
 } from '../client/types.js';
 import { eventSentence } from '../lib/events.js';
 import { countNeeds, type Inbox, type Needs, needsOf } from '../lib/needs.js';
+import { organizationProject } from './organization.js';
 
 /** A button on a toast, such as Undo. */
 export interface ToastAction {
@@ -323,6 +324,7 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
   let inboxTimer: unknown;
   let inboxAsked = 0;
   function askInbox(): void {
+    if (organizationProject() && !organizationProject()?.canManage) return;
     if (inboxTimer !== undefined) cancel(inboxTimer);
     inboxTimer = later(() => {
       inboxTimer = undefined;
@@ -351,6 +353,7 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
    * without the board changing, so it is asked every `runsMs` until none is.
    */
   function askRuns(ms = inboxMs): void {
+    if (organizationProject() && !organizationProject()?.canManage) return;
     if (!keepsRuns) return;
     if (runsTimer !== undefined) cancel(runsTimer);
     runsTimer = later(() => {
@@ -384,6 +387,7 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
    * an open chat is doing is not, so the chats are asked every `chatsMs` while one is open.
    */
   function askChats(ms = inboxMs): void {
+    if (organizationProject() && !organizationProject()?.canManage) return;
     if (chatsTimer !== undefined) cancel(chatsTimer);
     chatsTimer = later(() => {
       chatsTimer = undefined;

@@ -7,9 +7,10 @@ import { useEffect, useState } from 'preact/hooks';
 import { duration } from '../../library/time/model.js';
 import { Dialog } from '../components/dialog.js';
 import { Button, Field } from '../components/ui.js';
-import { PRIORITIES, priorityLabel, statusLabel } from '../lib/format.js';
+import { actorName, PRIORITIES, priorityLabel, statusLabel } from '../lib/format.js';
 import { typedCriteria } from '../lib/ticket-text.js';
 import { useClara } from '../state/context.js';
+import { organizationProject } from '../state/organization.js';
 import { isRefusal } from '../state/store.js';
 import type { NewTicket } from '../state/ui.js';
 import { type TemplateChoice, TemplateField } from './template-field.js';
@@ -32,6 +33,7 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
   const [priority, setPriority] = useState('p2');
   const [status, setStatus] = useState<'todo' | 'backlog'>(start.status ?? 'todo');
   const [epic, setEpic] = useState('');
+  const [assignee, setAssignee] = useState('');
   const [estimate, setEstimate] = useState('');
   const [description, setDescription] = useState('');
   const [criteria, setCriteria] = useState('');
@@ -75,6 +77,7 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
         ...(estimate.trim() ? { estimate_minutes: min } : {}),
         ...(type !== 'epic' && epic ? { epic } : {}),
         criteria: typedCriteria(criteria),
+        ...(organizationProject() && assignee ? { assignee } : {}),
         ...(start.sprint === undefined ? {} : { sprint: start.sprint }),
         ...(template === undefined ? {} : { template }),
       },
@@ -189,6 +192,23 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
                   {t.id} · {t.title}
                 </option>
               ))}
+          </select>
+        </Field>
+      )}
+      {organizationProject() && (
+        <Field id="new-assignee" label="Assignee">
+          <select
+            id="new-assignee"
+            class="select"
+            value={assignee}
+            onChange={(e) => setAssignee(e.currentTarget.value)}
+          >
+            <option value="">Nobody</option>
+            {store.board.value?.config.people.map((id) => (
+              <option key={id} value={id}>
+                {actorName(id)}
+              </option>
+            ))}
           </select>
         </Field>
       )}

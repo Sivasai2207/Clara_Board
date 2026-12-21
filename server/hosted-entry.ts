@@ -52,6 +52,25 @@ export function hostedHandler(
     if (app === undefined && refusal === undefined) make();
     if (app !== undefined) return app.fetch(request);
     const { message, hint } = refusal as { message: string; hint: string };
+    if (new URL(request.url).pathname === '/api/me' && env.CLARA_MODE === 'organization')
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: {
+            code: 'UNCONFIGURED',
+            message: 'Clara organization is not configured.',
+            hint: 'Review the hosting configuration.',
+          },
+        }),
+        {
+          status: 503,
+          headers: {
+            'content-type': 'application/json',
+            'cache-control': 'no-store',
+            'x-clara-organization': '1',
+          },
+        },
+      );
     if (new URL(request.url).pathname === '/api/workspace')
       return new Response(
         JSON.stringify({

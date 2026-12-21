@@ -21,6 +21,7 @@ import { actorName, criteriaMet, isAgent, shortDate, statusLabel } from '../../l
 import { criteriaOf, splitHandoff, splitOriginal } from '../../lib/ticket-text.js';
 import { answerTicket, archiveTicket, saveBody, updateTicket } from '../../state/actions.js';
 import { canChange, useClara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
 import { isRefusal } from '../../state/store.js';
 import { useReading } from '../reading.js';
 import { CodeLinks, hasCode } from './code.js';
@@ -538,7 +539,9 @@ export function TicketPanel({ id }: { id: string }) {
                 ? 'This ticket is archived. It keeps its history and can come back to the board.'
                 : 'This ticket is not on the board.'}
             </p>
-            {detail?.archived === true && canChange(clara) ? (
+            {detail?.archived === true &&
+            canChange(clara) &&
+            (!organizationProject() || organizationProject()?.admin) ? (
               <Button size="sm" onClick={() => void archiveTicket(clara, front.id, false)}>
                 Restore
               </Button>
@@ -578,7 +581,7 @@ export function TicketPanel({ id }: { id: string }) {
           <Timeline events={events} more={timelineValue?.more === true} />
           {card === undefined || !editable ? null : <CommentBox key={card.id} card={card} />}
         </section>
-        {editable ? (
+        {editable && (!organizationProject() || organizationProject()?.admin) ? (
           <footer class="panel-footer">
             <Button
               size="sm"

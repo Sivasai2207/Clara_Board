@@ -87,6 +87,8 @@ export interface GitHubStorage extends Storage {
   readonly branch: string;
   /** The board's folder in the repository. */
   readonly folder: string;
+  /** Internal immutable read view for an already authorized commit. Never expose SHA selection to callers. */
+  pin(version: string): Storage;
 }
 
 const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
@@ -506,6 +508,37 @@ export function gitHubStorage(options: GitHubStorageOptions): GitHubStorage {
     repo,
     branch,
     folder,
+    pin(version) {
+      if (!SHA.test(version))
+        throw fail('INVALID_INPUT', 'Invalid revision.', 'Refresh the board.');
+      const pinned = () => snapshot(version);
+      return {
+        kind: 'github',
+        version: async () => version,
+        async read(path) {
+          assertSafePath(path);
+          const sha = (await pinned()).files.get(path);
+          return sha === undefined
+            ? null
+            : { path, content: decoder.decode(await blob(sha)), tag: sha };
+        },
+        async readBytes(path) {
+          assertSafePath(path);
+          const sha = (await pinned()).files.get(path);
+          return sha === undefined ? null : (await blob(sha)).slice();
+        },
+        async list(prefix) {
+          const under = assertSafePrefix(prefix);
+          return [...(await pinned()).files]
+            .filter(([path]) => path !== under && isUnder(path, under))
+            .map(([path, tag]) => ({ path, tag }))
+            .sort((a, b) => a.path.localeCompare(b.path));
+        },
+        async commit() {
+          throw fail('NO_ACCESS', 'Immutable read view.', 'Open a fresh transaction.');
+        },
+      };
+    },
 
     async read(path): Promise<StorageFile | null> {
       assertSafePath(path);

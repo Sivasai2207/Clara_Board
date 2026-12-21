@@ -25,6 +25,7 @@ export const VIEWS = [
   'home',
   'brain',
   'projects',
+  'members',
 ] as const;
 export type ViewName = (typeof VIEWS)[number];
 
@@ -53,8 +54,16 @@ function decodePart(part: string): string {
   }
 }
 
+let projectPrefix = '';
+export function setProjectRoutePrefix(prefix: string) {
+  projectPrefix = prefix;
+}
 export function parseRoute(hash: string, behind: Route | undefined = undefined): Route {
-  const text = hash.replace(/^#\/?/, '');
+  const text = (
+    projectPrefix && (hash === projectPrefix || hash.startsWith(projectPrefix + '/'))
+      ? hash.slice(projectPrefix.length).replace(/^\//, '') || 'home'
+      : hash.replace(/^#\/?/, '')
+  ).replace(/^tickets\//, 'ticket/');
   const [path = '', query = ''] = text.split('?', 2);
   const parts = path.split('/').filter(Boolean).map(decodePart);
   const params: Record<string, string> = {};
@@ -75,7 +84,10 @@ export function parseRoute(hash: string, behind: Route | undefined = undefined):
 }
 
 export function formatRoute(route: Omit<Route, 'ticket'> & { ticket?: string }): string {
-  if (route.ticket !== undefined) return `#/ticket/${encodeURIComponent(route.ticket)}`;
+  if (route.ticket !== undefined)
+    return projectPrefix
+      ? `${projectPrefix}/tickets/${encodeURIComponent(route.ticket)}`
+      : `#/ticket/${encodeURIComponent(route.ticket)}`;
   const path =
     route.view === 'sprint' && route.sprint !== undefined ? `sprint/${route.sprint}` : route.view;
   // A slash and a colon may stand in a query as they are (RFC 3986), so `?doc=page/conventions`,
@@ -86,7 +98,7 @@ export function formatRoute(route: Omit<Route, 'ticket'> & { ticket?: string }):
     .toString()
     .replaceAll('%2F', '/')
     .replaceAll('%3A', ':');
-  return `#/${path}${query === '' ? '' : `?${query}`}`;
+  return `${projectPrefix || '#'}/${path}${query === '' ? '' : `?${query}`}`;
 }
 
 interface Place {

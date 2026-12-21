@@ -9,14 +9,17 @@ import { render } from 'preact';
 import { SNAPSHOT_ELEMENT } from '../library/export/snapshot.js';
 import { httpClient } from './client/http.js';
 import { takeKey } from './client/key.js';
+import { lazy } from './components/lazy.js';
 import { readTheme } from './lib/theme.js';
 import { App } from './shell/app.js';
 import type { Clara } from './state/context.js';
+import { organizationProject } from './state/organization.js';
 import { windowRouter } from './state/router.js';
 import { createStore, type Store } from './state/store.js';
 import { createUi } from './state/ui.js';
 import { BUILT_VIEWS, SNAPSHOT_VIEWS } from './views/index.js';
-import { TicketPanel } from './views/ticket/panel.js';
+
+const TicketPanel = lazy(() => import('./views/ticket/panel.js').then((m) => m.TicketPanel));
 
 /** This browser's storage, or nothing when it is switched off. */
 function storage(): Storage | undefined {
@@ -37,7 +40,12 @@ function servedStore(kept: Storage | undefined, project?: string): Store {
     if (location.hash.startsWith('#key=')) location.reload();
   });
   return createStore(
-    httpClient({ base: new URL('./', location.href).href, key, ...(project ? { project } : {}) }),
+    httpClient({
+      base: new URL('./', location.href).href,
+      key,
+      ...(project ? { project } : {}),
+      ...(organizationProject() ? { organization: true } : {}),
+    }),
   );
 }
 
@@ -63,16 +71,25 @@ async function boot() {
   const data = document.getElementById(SNAPSHOT_ELEMENT);
   const mount = document.getElementById('clara');
   let project: string | undefined;
+  let organizationView: import('./views/registry.js').ViewEntry | undefined;
   let hasKey = false;
   try {
     hasKey = !!kept?.getItem('clara.key');
   } catch {}
   if (data === null && mount && !location.hash.startsWith('#key=') && !hasKey) {
     try {
+      const identity = await fetch('/api/me', { cache: 'no-store' });
+      if (identity.headers.get('x-clara-organization') === '1') {
+        const { bootOrganization } = await import('./views/organization/boot.js');
+        const context = await bootOrganization(mount, await identity.json());
+        if (!context) return;
+        project = context.project;
+        organizationView = context.view;
+      }
       // Probe only the lightweight, explicit hosted mode endpoint. Legacy and local boards
       // have no such endpoint and continue through the original store.
-      const r = await fetch('/api/workspace', { cache: 'no-store' });
-      if (r.headers.get('x-clara-workspace') === '1') {
+      const r = organizationView ? undefined : await fetch('/api/workspace', { cache: 'no-store' });
+      if (r?.headers.get('x-clara-workspace') === '1') {
         const response =
           (await r.json()) as import('./views/projects/hosted-workspace.js').WorkspaceResponse;
         const selected = new URLSearchParams(location.search).get('project');
@@ -125,7 +142,22 @@ async function boot() {
     render(
       <App
         clara={clara}
-        views={data === null ? BUILT_VIEWS : SNAPSHOT_VIEWS}
+        views={
+          data === null
+            ? organizationView
+              ? [
+                  ...BUILT_VIEWS.filter(
+                    (view) =>
+                      organizationProject()?.admin ||
+                      !['settings', 'review', 'agents', 'brain', 'plan', 'idea', 'docs'].includes(
+                        view.name,
+                      ),
+                  ),
+                  organizationView,
+                ]
+              : BUILT_VIEWS
+            : SNAPSHOT_VIEWS
+        }
         panel={TicketPanel}
         {...(kept === undefined ? {} : { storage: kept })}
         root={document.documentElement}

@@ -1,6 +1,11 @@
 /** Where the page is, in the address after `#`. */
 import { describe, expect, it } from 'vitest';
-import { createRouter, formatRoute, parseRoute } from '../../../web/state/router.js';
+import {
+  createRouter,
+  formatRoute,
+  parseRoute,
+  setProjectRoutePrefix,
+} from '../../../web/state/router.js';
 
 describe('parseRoute and formatRoute', () => {
   it('reads every view and its settings', () => {
@@ -154,5 +159,33 @@ describe('createRouter', () => {
     expect(router.route.value).toEqual({ view: 'sprint', sprint: 'S2', params: {} });
     router.stop();
     expect(stopped).toBe(true);
+  });
+});
+
+describe('organization project canonical routes', () => {
+  it('preserves the explicit workspace and project scope for native views, filters and ticket panels', () => {
+    const prefix = '#/workspaces/workspace-id/projects/project-id';
+    setProjectRoutePrefix(prefix);
+    try {
+      expect(parseRoute(prefix + '/time?view=team')).toEqual({
+        view: 'time',
+        params: { view: 'team' },
+      });
+      expect(formatRoute({ view: 'members', params: {} })).toBe(prefix + '/members');
+      expect(formatRoute({ view: 'board', params: {}, ticket: 'AI-12' })).toBe(
+        prefix + '/tickets/AI-12',
+      );
+      expect(parseRoute(prefix + '/tickets/AI-12')).toEqual({
+        view: 'board',
+        params: {},
+        ticket: 'AI-12',
+      });
+      expect(formatRoute({ view: 'time', params: { month: '2026-10' } })).toBe(
+        prefix + '/time?month=2026-10',
+      );
+    } finally {
+      setProjectRoutePrefix('');
+    }
+    expect(formatRoute({ view: 'board', params: {}, ticket: 'AI-12' })).toBe('#/ticket/AI-12');
   });
 });
