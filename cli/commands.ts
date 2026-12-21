@@ -1669,6 +1669,70 @@ export const COMMANDS: readonly CommandSpec[] = [
       'clara github action work --max 2',
     ],
   },
+  { name: 'time report', group: 'Numbers', op: 'time.report', examples: ['clara time report'] },
+  { name: 'worklog list', group: 'Numbers', op: 'worklog.list', examples: ['clara worklog list'] },
+  {
+    name: 'worklog add',
+    group: 'Numbers',
+    op: 'worklog.add',
+    examples: [
+      'clara worklog add --ticket GEN-1 --date 2026-12-21 --minutes 25 --request-id example-1',
+    ],
+  },
+  {
+    name: 'worklog edit',
+    group: 'Numbers',
+    op: 'worklog.edit',
+    examples: [
+      'clara worklog edit --id LOG --revision REV --date 2026-12-21 --minutes 30 --request-id example-2',
+    ],
+  },
+  {
+    name: 'worklog delete',
+    group: 'Numbers',
+    op: 'worklog.delete',
+    examples: ['clara worklog delete --id LOG --revision REV --request-id example-3'],
+  },
+  { name: 'timer status', group: 'Numbers', op: 'timer.status', examples: ['clara timer status'] },
+  {
+    name: 'timer start',
+    group: 'Numbers',
+    op: 'timer.start',
+    examples: ['clara timer start --ticket GEN-1 --request-id example-4'],
+  },
+  {
+    name: 'timer stop',
+    group: 'Numbers',
+    op: 'timer.stop',
+    examples: ['clara timer stop --id TIMER --request-id example-5'],
+  },
+  {
+    name: 'timer resume',
+    group: 'Numbers',
+    op: 'timer.resume',
+    examples: ['clara timer resume --id TIMER --request-id example-6'],
+  },
+  {
+    name: 'timer finalize',
+    group: 'Numbers',
+    op: 'timer.finalize',
+    examples: ['clara timer finalize --id TIMER --minutes 30 --request-id example-7'],
+  },
+  {
+    name: 'timer discard',
+    group: 'Numbers',
+    op: 'timer.discard',
+    examples: ['clara timer discard --id TIMER --confirm --request-id example-8'],
+  },
+  {
+    name: 'time settings',
+    group: 'Numbers',
+    op: 'time.settings',
+    examples: [
+      'clara time settings --timezone America/New_York --target 900 --request-id example-9',
+    ],
+  },
+
   {
     name: 'stats',
     group: 'Numbers',

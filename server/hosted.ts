@@ -19,6 +19,8 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { Hono } from 'hono';
 import { type Env, systemEnv } from '../library/env.js';
 import { fail, isClaraError } from '../library/errors.js';
+import { parseConfig } from '../library/format/config.js';
+import { loadLog } from '../library/log/log.js';
 import type { Session } from '../library/ops/engine.js';
 import {
   type GitHubCache,
@@ -28,15 +30,25 @@ import {
   isBranchName,
   isRepoName,
 } from '../library/storage/github.js';
+import {
+  type Action,
+  findProject,
+  mutateCatalog,
+  projectRoot,
+  readCatalog,
+  scopedStorage,
+} from '../library/storage/workspace.js';
+import { foldTime } from '../library/time/model.js';
 import { createServer } from '../mcp/server.js';
 import { createApp } from './app.js';
 import type { Assets } from './assets.js';
-import { isWrite, SECURITY_HEADERS, statusOf } from './http.js';
+import { isJson, isWrite, readBody, SECURITY_HEADERS, statusOf } from './http.js';
 import { liveBoard } from './live.js';
 
 export interface HostedOptions {
   /** `owner/name` of the repository holding the board (`CLARA_REPO`). */
   repo: string;
+  workspace?: { owner: string };
   /** The branch holding the board (`CLARA_BRANCH`). */
   branch: string;
   /** The board's folder in the repository (`CLARA_PATH`). */
@@ -112,8 +124,56 @@ export function hostedOptionsFromEnv(env: Record<string, string | undefined>): H
     );
   }
   const read = (env.CLARA_PUBLIC_READ ?? '').toLowerCase();
+  const mode = env.CLARA_MODE || 'board';
+  if (!['board', 'workspace'].includes(mode))
+    throw fail(
+      'INVALID_INPUT',
+      'CLARA_MODE must be board or workspace.',
+      'Check the hosting settings.',
+    );
+  const owner = env.CLARA_ALLOWED_GITHUB_USERS?.trim();
+  const configuredOrigin = env.CLARA_URL?.replace(/\/+$/, '');
+  let validOrigin = false;
+  try {
+    const url = new URL(configuredOrigin ?? '');
+    validOrigin =
+      url.protocol === 'https:' &&
+      url.origin === configuredOrigin &&
+      !url.username &&
+      !url.password;
+  } catch {
+    /* invalid settings are refused below */
+  }
+  if (
+    mode === 'workspace' &&
+    (!owner ||
+      !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(owner) ||
+      !validOrigin ||
+      ['1', 'true', 'yes'].includes(read))
+  ) {
+    throw fail(
+      'INVALID_INPUT',
+      'Workspace mode requires one allowed GitHub login, an HTTPS CLARA_URL, and private access.',
+      'Set CLARA_ALLOWED_GITHUB_USERS, CLARA_URL and CLARA_PUBLIC_READ=false.',
+    );
+  }
+  if (
+    mode === 'workspace' &&
+    env.VERCEL_ENV &&
+    env.VERCEL_ENV !== 'production' &&
+    (!env.CLARA_PREVIEW_REPO ||
+      env.CLARA_PREVIEW_REPO !== repo ||
+      !repo.toLowerCase().endsWith('_test'))
+  ) {
+    throw fail(
+      'INVALID_INPUT',
+      'Preview workspace requires a separate _Test repository.',
+      'Set CLARA_PREVIEW_REPO to the isolated test repo, never production.',
+    );
+  }
   return {
     repo,
+    ...(mode === 'workspace' && owner ? { workspace: { owner } } : {}),
     branch,
     path: env.CLARA_PATH || '.clara',
     clientId: env.GITHUB_CLIENT_ID as string,
@@ -259,11 +319,16 @@ export function hostedApp(options: HostedOptions): Hono {
   const guests = new WeakSet<Session>();
   const readers = new WeakSet<Session>();
 
-  const storageFor = (token: string | undefined, cache: GitHubCache = objects, reader = false) =>
+  const storageFor = (
+    token: string | undefined,
+    cache: GitHubCache = objects,
+    reader = false,
+    path = options.path,
+  ) =>
     gitHubStorage({
       repo: options.repo,
       branch: options.branch,
-      path: options.path,
+      path,
       api,
       fetch: request,
       cache,
@@ -295,11 +360,13 @@ export function hostedApp(options: HostedOptions): Hono {
     const signed = await signedIn(raw);
     if (signed !== undefined) {
       const reader = signed.w === false;
-      const session = sessionFor(signed.t, await fingerprint(signed.t), reader);
-      if (reader) readers.add(session);
+      const session = options.workspace
+        ? await workspaceSession(signed.t, signed.l, raw.headers.get('x-clara-project'), reader)
+        : sessionFor(signed.t, await fingerprint(signed.t), reader);
+      if (reader || archivedSessions.has(session)) readers.add(session);
       return { session, actor: signed.l };
     }
-    if (options.publicRead) {
+    if (options.publicRead && !options.workspace) {
       // A reader who has not signed in reads with no token, as anyone may read a public
       // repository, and can change nothing: the storage refuses every write.
       const session = sessionFor(undefined, 'guest');
@@ -377,6 +444,74 @@ export function hostedApp(options: HostedOptions): Hono {
     }
   };
 
+  const archivedSessions = new WeakSet<Session>();
+  const actuallyArchived = new WeakSet<Session>();
+  const workspaceAccess = async (token: string, actor: string) => {
+    if (!options.workspace || options.workspace.owner.toLowerCase() !== actor.toLowerCase())
+      throw fail(
+        'NO_ACCESS',
+        'This account is not allowed in this workspace.',
+        'Sign in using the configured owner account.',
+      );
+    // Verify the token and the repository's privacy/permissions on each incoming request.
+    const identity = await login(token);
+    if (identity.toLowerCase() !== actor.toLowerCase())
+      throw fail('NO_ACCESS', 'Account mismatch.', 'Sign in again.');
+    const answer = await request(`${api}/repos/${options.repo}`, {
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${token}`,
+        'x-github-api-version': '2022-11-28',
+      },
+      redirect: 'error',
+    });
+    if (!answer.ok) throw gitHubRefusal(answer, 'check the workspace repository', options.repo);
+    const info = (await answer.json()) as { private?: boolean; permissions?: { push?: boolean } };
+    if (info.private !== true)
+      throw fail(
+        'NO_ACCESS',
+        'The workspace repository must be private.',
+        'Check its visibility before continuing.',
+      );
+    const key = await fingerprint(token);
+    const reader = info.permissions?.push !== true;
+    const root = storageFor(token, cacheFor(key), reader, '');
+    const boardFor = (slug: string) => storageFor(token, cacheFor(key), reader, projectRoot(slug));
+    return { reader, root, boardFor };
+  };
+  const workspaceSession = async (
+    token: string,
+    actor: string,
+    slug: string | null,
+    reader = false,
+  ): Promise<Session> => {
+    const access = await workspaceAccess(token, actor);
+    if (!slug)
+      throw fail('NO_BOARD', 'Select a project first.', 'Open the workspace project list.');
+    const project = findProject(await readCatalog(access.root), slug);
+    const boardStorage = access.boardFor(slug);
+    const configFile = await boardStorage.read('config.json');
+    if (!configFile)
+      throw fail(
+        'STORAGE_ERROR',
+        'Project configuration missing.',
+        'Check the repository and restore from backup.',
+      );
+    const config = parseConfig(configFile.content);
+    if (config.key !== project.key || config.name !== project.name)
+      throw fail(
+        'CONFLICT',
+        'Project catalog and configuration do not match.',
+        'Refresh. If this persists, review the repository history.',
+      );
+    const session: Session = {
+      storage: scopedStorage(access.root, boardStorage, project, reader || access.reader),
+      env,
+    };
+    if (project.archived || access.reader || reader) archivedSessions.add(session);
+    if (project.archived) actuallyArchived.add(session);
+    return session;
+  };
   const app = new Hono();
 
   // Every response, the sign-in pages and MCP included, carries the same headers as the board.
@@ -480,8 +615,14 @@ export function hostedApp(options: HostedOptions): Hono {
     let writes: boolean;
     try {
       name = await login(token);
-      await storageFor(token, cacheFor(await fingerprint(token))).version();
-      writes = await canPush(token);
+      if (options.workspace) {
+        const access = await workspaceAccess(token, name);
+        await access.root.version();
+        writes = !access.reader;
+      } else {
+        await storageFor(token, cacheFor(await fingerprint(token))).version();
+        writes = await canPush(token);
+      }
     } catch (error) {
       if (!isClaraError(error)) throw error;
       const reach = error.code === 'NO_ACCESS' || error.code === 'NO_BOARD';
@@ -489,7 +630,9 @@ export function hostedApp(options: HostedOptions): Hono {
         reach ? 'This account cannot reach the board' : 'Sign-in did not finish',
         [
           reach
-            ? `GitHub does not let this account read ${options.repo}, or it has no branch ${options.branch}.`
+            ? options.workspace
+              ? 'This GitHub account cannot access the configured private workspace.'
+              : `GitHub does not let this account read ${options.repo}, or it has no branch ${options.branch}.`
             : error.message,
           reach
             ? 'Ask someone who looks after the repository to add you, then sign in again.'
@@ -522,9 +665,144 @@ export function hostedApp(options: HostedOptions): Hono {
     return c.redirect('/', 303);
   });
 
+  // Unscoped workspace requests must never fall through to a default board.
+  if (options.workspace) {
+    const workspaceError = (error: unknown) => {
+      if (isClaraError(error))
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: { code: error.code, message: error.message, hint: error.hint },
+          }),
+          {
+            status: statusOf(error),
+            headers: {
+              'content-type': 'application/json',
+              'cache-control': 'no-store',
+              'x-clara-workspace': '1',
+            },
+          },
+        );
+      options.onBug?.(error);
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: {
+            code: 'STORAGE_ERROR',
+            message: 'Workspace could not reach its storage.',
+            hint: 'Retry shortly.',
+          },
+        }),
+        {
+          status: 503,
+          headers: {
+            'content-type': 'application/json',
+            'cache-control': 'no-store',
+            'x-clara-workspace': '1',
+          },
+        },
+      );
+    };
+    app.on(['GET', 'POST'], '/api/workspace', async (c) => {
+      try {
+        const signed = await signedIn(c.req.raw);
+        if (!signed)
+          throw fail(
+            'NOT_SIGNED_IN',
+            'Sign in with GitHub to see your workspace.',
+            'Sign in once to access all projects.',
+          );
+        const access = await workspaceAccess(signed.t, signed.l);
+        const list = await readCatalog(access.root);
+        if (c.req.method === 'POST') {
+          if (!fromOwnPage(c.req.raw))
+            return crossSite(
+              'Only the workspace page can change projects.',
+              'Open the project list.',
+            );
+          if (access.reader || signed.w === false)
+            throw fail(
+              'NO_ACCESS',
+              'This account cannot change projects.',
+              'Sign in with write access.',
+            );
+          if (!isJson(c.req.header('content-type')))
+            throw fail('INVALID_INPUT', 'Expected JSON.', 'Use the workspace page.');
+          const body = await readBody(c.req.raw, 16384);
+          if (body === undefined)
+            throw fail('INVALID_INPUT', 'Workspace request too large.', 'Use a smaller request.');
+          let input: { action?: string; input?: unknown };
+          try {
+            input = JSON.parse(body);
+          } catch {
+            throw fail('INVALID_INPUT', 'Invalid JSON.', 'Use the workspace page.');
+          }
+          if (
+            !input ||
+            !['initialize', 'create', 'rename', 'archive', 'restore'].includes(input.action ?? '')
+          )
+            throw fail('INVALID_INPUT', 'Unknown workspace action.', 'Use the workspace page.');
+          const catalog = await mutateCatalog(
+            access.root,
+            access.boardFor,
+            env,
+            signed.l,
+            input.action as Action,
+            input.input,
+          );
+          return c.json(
+            { ok: true, value: { initialized: true, projects: catalog.projects, canChange: true } },
+            200,
+            { 'cache-control': 'no-store', 'x-clara-workspace': '1' },
+          );
+        }
+        // The landing does not fan out to load every board. Timers can be checked explicitly.
+        return c.json(
+          {
+            ok: true,
+            value: {
+              initialized: list !== null,
+              projects: list?.projects ?? [],
+              canChange: !access.reader && signed.w !== false,
+            },
+          },
+          200,
+          { 'cache-control': 'no-store', 'x-clara-workspace': '1' },
+        );
+      } catch (error) {
+        return workspaceError(error);
+      }
+    });
+    app.get('/api/workspace/timers', async (c) => {
+      try {
+        const signed = await signedIn(c.req.raw);
+        if (!signed) throw fail('NOT_SIGNED_IN', 'Sign in to see timers.', 'Sign in first.');
+        const access = await workspaceAccess(signed.t, signed.l);
+        const catalog = await readCatalog(access.root);
+        const timers = [];
+        // Explicit request only; sequential to bound GitHub request concurrency.
+        for (const p of catalog?.projects ?? []) {
+          if (p.archived) continue;
+          const log = await loadLog(access.boardFor(p.slug));
+          for (const timer of foldTime(log.events).timers)
+            if (timer.actor === signed.l)
+              timers.push({
+                slug: p.slug,
+                name: p.name,
+                ticket: timer.ticket,
+                stopped: !!timer.stopped,
+              });
+        }
+        return c.json({ ok: true, value: timers }, 200, { 'cache-control': 'no-store' });
+      } catch (error) {
+        return workspaceError(error);
+      }
+    });
+  }
+
   // MCP: a fresh server for each request, acting with the token that came with it. It keeps
   // nothing between requests, so it runs on a host that starts a function per request.
-  app.all('/api/mcp', async (c) => {
+  app.all(options.workspace ? '/api/projects/:slug/mcp' : '/api/mcp', async (c) => {
     const header = c.req.header('authorization') ?? '';
     const token = /^Bearer\s+(\S+)$/i.exec(header)?.[1];
     // Only a missing or refused token asks the client to authenticate; a rate limit or
@@ -541,18 +819,22 @@ export function hostedApp(options: HostedOptions): Hono {
         'Send a fine-grained token for the board’s repository as `Authorization: Bearer <token>`.',
       );
     }
+    let session: Session;
     try {
-      await login(token);
+      const actor = await login(token);
+      session = options.workspace
+        ? await workspaceSession(token, actor, c.req.param('slug') ?? null)
+        : sessionFor(token, await fingerprint(token));
     } catch (error) {
       if (isClaraError(error)) return refuse(error.message, error.hint, statusOf(error));
       throw error;
     }
-    const key = await fingerprint(token);
-    const session = sessionFor(token, key);
+
     const handler = createMcpHandler(
       () =>
         createServer({
           session: () => session,
+          ...(options.workspace && archivedSessions.has(session) && { readOnly: true }),
           ...(options.onBug === undefined ? {} : { onBug: options.onBug }),
         }),
       { responseMode: 'json', ...(options.onBug === undefined ? {} : { onerror: options.onBug }) },
@@ -567,11 +849,23 @@ export function hostedApp(options: HostedOptions): Hono {
     }
   });
 
+  if (options.workspace)
+    app.all('/api/mcp', (c) =>
+      c.json(
+        {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32001, message: 'Use /api/projects/<slug>/mcp with a GitHub token.' },
+        },
+        404,
+      ),
+    );
   const board = createApp({
     caller,
     account: ({ session }) => ({
       repo: options.repo,
       signedIn: !guests.has(session),
+      ...(options.workspace && { hostedWorkspace: true, archived: actuallyArchived.has(session) }),
       ...(readers.has(session) && { canChange: false }),
     }),
     live: ({ session, actor }) =>

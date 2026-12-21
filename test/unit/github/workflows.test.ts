@@ -283,7 +283,7 @@ describe("Clara's own workflows", () => {
   }
 });
 
-describe("Clara's releases (SPEC E2)", () => {
+describe('Inert upstream release examples (SPEC E2)', () => {
   interface ReleaseJob extends Omit<Job, 'needs'> {
     needs?: string | string[];
     environment?: string;
@@ -292,8 +292,9 @@ describe("Clara's releases (SPEC E2)", () => {
   interface ReleaseWorkflow extends Omit<Workflow, 'jobs'> {
     jobs: Record<string, ReleaseJob>;
   }
-  const folder = join(root, '.github', 'workflows');
-  const read = (file: string) => parse(readFileSync(join(folder, file), 'utf8')) as ReleaseWorkflow;
+  const folder = join(root, 'docs', 'upstream-workflow-examples');
+  const read = (file: string) =>
+    parse(readFileSync(join(folder, file + '.txt'), 'utf8')) as ReleaseWorkflow;
   const release = read('release.yml');
   const canary = read('canary.yml');
   const when = (job: ReleaseJob | undefined) => job?.if?.replace(/\s+/g, ' ').trim();
@@ -472,7 +473,10 @@ describe("release-please's settings", () => {
 });
 
 describe("pages.yml, Clara's website", () => {
-  const text = readFileSync(join(root, '.github', 'workflows', 'pages.yml'), 'utf8');
+  const text = readFileSync(
+    join(root, 'docs', 'upstream-workflow-examples', 'pages.yml.txt'),
+    'utf8',
+  );
   const workflow = parse(text) as Workflow;
   const build = workflow.jobs.build;
   const deploy = workflow.jobs.deploy;

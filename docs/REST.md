@@ -26,7 +26,7 @@ curl -s http://127.0.0.1:25272/api/ops/ticket.list \
 | Route | What it does |
 | --- | --- |
 | `GET /api/session` | Who the server acts as and which Clara it is: `{ "ok": true, "value": { "actor", "version" } }`, and `simulation`, what to say on every screen, when `clara demo` serves the board. A [hosted board](HOSTED.md) adds `account`: `{ "repo", "signedIn" }`, and `"canChange": false` when GitHub lets the signed-in account read the repository but not push to it. |
-| `POST /api/ops/<name>` | Runs one of the 90 [operations](#operations) below. |
+| `POST /api/ops/<name>` | Runs one of the 102 [operations](#operations) below. |
 | `GET /api/events` | The board as it changes, as Server-Sent Events; see [Live updates](#live-updates). |
 | `GET /api/attachments/<id>/<name>` | An attachment's bytes, such as `/api/attachments/GEN-12/shot.png`: `Content-Type` is the type read from the bytes (PNG, JPEG, GIF or WebP), with `X-Content-Type-Options: nosniff` and `Content-Disposition: inline`. A name that is not an attachment's is `400`, and a file that is missing or not one of those images is `404`. |
 
@@ -80,6 +80,18 @@ A comment line arrives every 25 seconds while nothing changes, so nothing betwee
 
 | Operation | What it does | Reads only |
 | --- | --- | --- |
+| [`time.report`](#timereport) | Read study time | yes |
+| [`worklog.list`](#workloglist) | List work logs | yes |
+| [`timer.status`](#timerstatus) | Read timer | yes |
+| [`worklog.add`](#worklogadd) | Log study time |  |
+| [`worklog.edit`](#worklogedit) | Edit work log |  |
+| [`worklog.delete`](#worklogdelete) | Delete work log |  |
+| [`timer.start`](#timerstart) | Start timer |  |
+| [`timer.stop`](#timerstop) | Stop timer |  |
+| [`timer.resume`](#timerresume) | Resume timer |  |
+| [`timer.discard`](#timerdiscard) | Discard timer |  |
+| [`timer.finalize`](#timerfinalize) | Confirm timer |  |
+| [`time.settings`](#timesettings) | Change time tracking settings |  |
 | [`project.show`](#projectshow) | Show the board | yes |
 | [`project.standup`](#projectstandup) | Report what moved | yes |
 | [`idea.get`](#ideaget) | Read the idea | yes |
@@ -171,6 +183,142 @@ A comment line arrives every 25 seconds while nothing changes, so nothing betwee
 | [`doctor.check`](#doctorcheck) | Check the board for problems | yes |
 | [`doctor.fix`](#doctorfix) | Fix what the check found |  |
 
+### time.report
+
+**Read study time.** Read confirmed logs, current ticket scope, settings and own running timer.
+
+`POST /api/ops/time.report`. Reads only.
+
+It takes an empty object, `{}`.
+
+### worklog.list
+
+**List work logs.** Read confirmed logs, current ticket scope, settings and own running timer.
+
+`POST /api/ops/worklog.list`. Reads only.
+
+It takes an empty object, `{}`.
+
+### timer.status
+
+**Read timer.** Read confirmed logs, current ticket scope, settings and own running timer.
+
+`POST /api/ops/timer.status`. Reads only.
+
+It takes an empty object, `{}`.
+
+### worklog.add
+
+**Log study time.** Add a human-confirmed manual session against an existing ticket, with date, duration and optional note.
+
+`POST /api/ops/worklog.add`. Changes the board. Only a person may call it, as the local server does.
+
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `ticket` | string, up to 256 characters | yes | Only events on this ticket. |
+| `date` | string | yes | The planned day, YYYY-MM-DD. |
+| `minutes` | whole number from 1 to 1440 | yes | The human-confirmed duration in whole minutes. |
+| `note` | string, up to 1000 characters |  | A note for the log, in a sentence or two. |
+| `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+
+### worklog.edit
+
+**Edit work log.** Change your own log using its current revision, preserving its original author and stable identity.
+
+`POST /api/ops/worklog.edit`. Changes the board. Only a person may call it, as the local server does.
+
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `id` | string, up to 256 characters | yes | The ticket: 12, gen-12 or GEN-12. |
+| `revision` | string, up to 256 characters | yes | The current immutable event revision of the work log. |
+| `date` | string | yes | The planned day, YYYY-MM-DD. |
+| `minutes` | whole number from 1 to 1440 | yes | The human-confirmed duration in whole minutes. |
+| `note` | string, up to 1000 characters |  | A note for the log, in a sentence or two. |
+| `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+
+### worklog.delete
+
+**Delete work log.** Tombstone your own work log using its current revision, leaving the audit history intact.
+
+`POST /api/ops/worklog.delete`. Changes the board. Only a person may call it, as the local server does.
+
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `id` | string, up to 256 characters | yes | The ticket: 12, gen-12 or GEN-12. |
+| `revision` | string, up to 256 characters | yes | The current immutable event revision of the work log. |
+| `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+
+### timer.start
+
+**Start timer.** Persist one active timer per person against an existing ticket, using the server clock.
+
+`POST /api/ops/timer.start`. Changes the board. Only a person may call it, as the local server does.
+
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `ticket` | string, up to 256 characters | yes | Only events on this ticket. |
+| `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+
+### timer.stop
+
+**Stop timer.** Snapshot elapsed time for explicit review without counting it as confirmed work until the person saves.
+
+`POST /api/ops/timer.stop`. Changes the board. Only a person may call it, as the local server does.
+
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `id` | string, up to 256 characters | yes | The ticket: 12, gen-12 or GEN-12. |
+| `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+
+### timer.resume
+
+**Resume timer.** Resume a stopped timer while preserving prior intervals.
+
+`POST /api/ops/timer.resume`. Changes the board. Only a person may call it, as the local server does.
+
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `id` | string, up to 256 characters | yes | The ticket: 12, gen-12 or GEN-12. |
+| `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+
+### timer.discard
+
+**Discard timer.** Discard a timer after explicit confirmation without adding any logged time to the board.
+
+`POST /api/ops/timer.discard`. Changes the board. Only a person may call it, as the local server does.
+
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `id` | string, up to 256 characters | yes | The ticket: 12, gen-12 or GEN-12. |
+| `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+| `confirm` | true or false |  | Explicitly confirm discarding a timer. |
+
+### timer.finalize
+
+**Confirm timer.** Save a reviewed stopped timer exactly once as a confirmed human session, after optional duration adjustment.
+
+`POST /api/ops/timer.finalize`. Changes the board. Only a person may call it, as the local server does.
+
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `id` | string, up to 256 characters | yes | The ticket: 12, gen-12 or GEN-12. |
+| `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+| `minutes` | whole number from 1 to 1000000 |  | The human-confirmed duration in whole minutes. |
+| `note` | string, up to 1000 characters |  | A note for the log, in a sentence or two. |
+| `confirm_long` | true or false |  | Confirm a timer that spans more than 24 hours. |
+
+### time.settings
+
+**Change time tracking settings.** Configure the board timezone and optional weekly goal.
+
+`POST /api/ops/time.settings`. Changes the board. Only a person may call it, as the local server does.
+
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `timezone` | string | yes | IANA board report timezone, such as America/New_York. |
+| `target` | whole number from 1 to 10080, or `null` | yes | The other ticket. |
+| `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+
 ### project.show
 
 **Show the board.** The board at a glance: its name and key, how many tickets are in each status, the active sprint, the review mode, and any files that could not be read.
@@ -260,6 +408,7 @@ It takes an empty object, `{}`.
 | `priority` | one of `p0`, `p1`, `p2`, `p3` |  | p0 is the most urgent, p3 the least. Default: the template's priority, or p2. |
 | `status` | one of `backlog`, `todo` |  | Where the ticket starts: backlog or todo. |
 | `points` | number from 0 to 1000 |  | An estimate of size. |
+| `estimate_minutes` | whole number from 1 to 1000000 |  | Optional planned human work in whole minutes; not story points. |
 | `assignee` | string |  | A person by name, or an agent as agent:&lt;name>. |
 | `labels` | list of strings; up to 50 |  | Labels, such as auth or billing. |
 | `epic` | string, up to 40 characters |  | The epic this belongs to. |
@@ -349,6 +498,7 @@ It takes an empty object, `{}`.
 | `type` | one of `epic`, `story`, `task`, `bug`, `chore`, `spike` |  | epic, story, task, bug, chore or spike. |
 | `priority` | one of `p0`, `p1`, `p2`, `p3` |  | p0 is the most urgent, p3 the least. |
 | `points` | number from 0 to 1000, or `null` |  | An estimate of size. |
+| `estimate_minutes` | whole number from 1 to 1000000, or `null` |  | Optional planned human work in whole minutes; not story points. |
 | `labels` | list of strings; up to 50 |  | Replace every label with these. |
 | `add_labels` | list of strings; up to 50 |  | Labels to add. |
 | `remove_labels` | list of strings; up to 50 |  | Labels to remove. |

@@ -22,7 +22,7 @@ Ticket ids can be written `12`, `gen-12` or `GEN-12`. Where a command takes a qu
 - **Views:** [`view list`](#clara-view-list), [`view save`](#clara-view-save), [`view delete`](#clara-view-delete)
 - **Agents:** [`setup`](#clara-setup), [`mcp`](#clara-mcp), [`agents`](#clara-agents), [`ask`](#clara-ask), [`do`](#clara-do), [`start`](#clara-start), [`chat-hook`](#clara-chat-hook), [`work`](#clara-work), [`runs`](#clara-runs), [`chats`](#clara-chats), [`prs`](#clara-prs), [`top`](#clara-top), [`logs`](#clara-logs), [`stop`](#clara-stop), [`allow`](#clara-allow), [`deny`](#clara-deny), [`resume`](#clara-resume)
 - **Git:** [`sync`](#clara-sync), [`hooks install`](#clara-hooks-install), [`hooks remove`](#clara-hooks-remove), [`badge`](#clara-badge), [`export`](#clara-export), [`github setup`](#clara-github-setup), [`github action`](#clara-github-action)
-- **Numbers:** [`stats`](#clara-stats), [`forecast`](#clara-forecast), [`retro`](#clara-retro), [`scorecard`](#clara-scorecard)
+- **Numbers:** [`time report`](#clara-time-report), [`worklog list`](#clara-worklog-list), [`worklog add`](#clara-worklog-add), [`worklog edit`](#clara-worklog-edit), [`worklog delete`](#clara-worklog-delete), [`timer status`](#clara-timer-status), [`timer start`](#clara-timer-start), [`timer stop`](#clara-timer-stop), [`timer resume`](#clara-timer-resume), [`timer finalize`](#clara-timer-finalize), [`timer discard`](#clara-timer-discard), [`time settings`](#clara-time-settings), [`stats`](#clara-stats), [`forecast`](#clara-forecast), [`retro`](#clara-retro), [`scorecard`](#clara-scorecard)
 
 ## Global flags
 
@@ -280,6 +280,7 @@ Adds a ticket with the next free id. People create in todo by default, agents in
 | `-p, --priority <priority>` | p0 is the most urgent, p3 the least. Default: the template's priority, or p2. One of `p0`, `p1`, `p2`, `p3`. |
 | `--status <status>` | Where the ticket starts: backlog or todo. |
 | `--points <n>` | An estimate of size. |
+| `--estimate-minutes <n>` | Optional planned human work in whole minutes; not story points. |
 | `-a, --assignee <text>` | A person by name, or an agent as agent:&lt;name>. |
 | `-l, --labels <a,b,...>` | Labels, such as auth or billing. Separate them with commas. |
 | `--epic <text>` | The epic this belongs to. |
@@ -399,6 +400,7 @@ Changes the fields given and leaves the rest. `null` clears a field. Status, ass
 | `-t, --type <type>` | epic, story, task, bug, chore or spike. |
 | `-p, --priority <priority>` | p0 is the most urgent, p3 the least. One of `p0`, `p1`, `p2`, `p3`. |
 | `--points <n>` | An estimate of size. none clears it. |
+| `--estimate-minutes <n>` | Optional planned human work in whole minutes; not story points. none clears it. |
 | `-l, --labels <a,b,...>` | Replace every label with these. Separate them with commas. |
 | `--add-labels <a,b,...>` | Labels to add. Separate them with commas. |
 | `--remove-labels <a,b,...>` | Labels to remove. Separate them with commas. |
@@ -2040,6 +2042,7 @@ Creates the ticket as `clara add` does, with the same flags, then starts an agen
 | `-p, --priority <priority>` | p0 is the most urgent, p3 the least. Default: the template's priority, or p2. One of `p0`, `p1`, `p2`, `p3`. |
 | `--status <status>` | Where the ticket starts: backlog or todo. |
 | `--points <n>` | An estimate of size. |
+| `--estimate-minutes <n>` | Optional planned human work in whole minutes; not story points. |
 | `-a, --assignee <text>` | A person by name, or an agent as agent:&lt;name>. |
 | `-l, --labels <a,b,...>` | Labels, such as auth or billing. Separate them with commas. |
 | `--epic <text>` | The epic this belongs to. |
@@ -2467,6 +2470,256 @@ clara github action work --max 2
 Runs `doctor.check`, `config.get`, `ticket.context`, `ticket.claim`, `ticket.release`, `ticket.block`, `ticket.complete`, `verify.record`, `ticket.review`, `ticket.comment`, `ticket.update`, `run.start`, `run.finish`, `ticket.get`, `sync.apply`, `project.standup`, `sprint.show`, `board.get`, `ticket.list`, `insights.flow`, `insights.forecast`, `insights.scorecard`, `insights.work`, `sprint.burndown`, `knowledge.list`, `knowledge.get`, `knowledge.pages`, `knowledge.page`.
 
 ## Numbers
+
+### clara time report
+
+Read study time.
+
+```
+clara time report
+```
+
+Read confirmed logs, current ticket scope, settings and own running timer.
+
+```sh
+clara time report
+```
+
+Runs `time.report`.
+
+### clara worklog list
+
+List work logs.
+
+```
+clara worklog list
+```
+
+Read confirmed logs, current ticket scope, settings and own running timer.
+
+```sh
+clara worklog list
+```
+
+Runs `worklog.list`.
+
+### clara worklog add
+
+Log study time.
+
+```
+clara worklog add --ticket <text> --date <text> --minutes <n> --request-id <text> [flags]
+```
+
+Add a human-confirmed manual session against an existing ticket, with date, duration and optional note.
+
+| Flag | What it does |
+| --- | --- |
+| `--ticket <text>` | Only events on this ticket. Required. |
+| `--date <text>` | The planned day, YYYY-MM-DD. Required. |
+| `--minutes <n>` | The human-confirmed duration in whole minutes. Required. |
+| `--note <text>` | A note for the log, in a sentence or two. |
+| `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+
+```sh
+clara worklog add --ticket GEN-1 --date 2026-12-21 --minutes 25 --request-id example-1
+```
+
+Runs `worklog.add`.
+
+### clara worklog edit
+
+Edit work log.
+
+```
+clara worklog edit --id <text> --revision <text> --date <text> --minutes <n> --request-id <text> [flags]
+```
+
+Change your own log using its current revision, preserving its original author and stable identity.
+
+| Flag | What it does |
+| --- | --- |
+| `--id <text>` | The ticket: 12, gen-12 or GEN-12. Required. |
+| `--revision <text>` | The current immutable event revision of the work log. Required. |
+| `--date <text>` | The planned day, YYYY-MM-DD. Required. |
+| `--minutes <n>` | The human-confirmed duration in whole minutes. Required. |
+| `--note <text>` | A note for the log, in a sentence or two. |
+| `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+
+```sh
+clara worklog edit --id LOG --revision REV --date 2026-12-21 --minutes 30 --request-id example-2
+```
+
+Runs `worklog.edit`.
+
+### clara worklog delete
+
+Delete work log.
+
+```
+clara worklog delete --id <text> --revision <text> --request-id <text>
+```
+
+Tombstone your own work log using its current revision, leaving the audit history intact.
+
+| Flag | What it does |
+| --- | --- |
+| `--id <text>` | The ticket: 12, gen-12 or GEN-12. Required. |
+| `--revision <text>` | The current immutable event revision of the work log. Required. |
+| `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+
+```sh
+clara worklog delete --id LOG --revision REV --request-id example-3
+```
+
+Runs `worklog.delete`.
+
+### clara timer status
+
+Read timer.
+
+```
+clara timer status
+```
+
+Read confirmed logs, current ticket scope, settings and own running timer.
+
+```sh
+clara timer status
+```
+
+Runs `timer.status`.
+
+### clara timer start
+
+Start timer.
+
+```
+clara timer start --ticket <text> --request-id <text>
+```
+
+Persist one active timer per person against an existing ticket, using the server clock.
+
+| Flag | What it does |
+| --- | --- |
+| `--ticket <text>` | Only events on this ticket. Required. |
+| `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+
+```sh
+clara timer start --ticket GEN-1 --request-id example-4
+```
+
+Runs `timer.start`.
+
+### clara timer stop
+
+Stop timer.
+
+```
+clara timer stop --id <text> --request-id <text>
+```
+
+Snapshot elapsed time for explicit review without counting it as confirmed work until the person saves.
+
+| Flag | What it does |
+| --- | --- |
+| `--id <text>` | The ticket: 12, gen-12 or GEN-12. Required. |
+| `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+
+```sh
+clara timer stop --id TIMER --request-id example-5
+```
+
+Runs `timer.stop`.
+
+### clara timer resume
+
+Resume timer.
+
+```
+clara timer resume --id <text> --request-id <text>
+```
+
+Resume a stopped timer while preserving prior intervals.
+
+| Flag | What it does |
+| --- | --- |
+| `--id <text>` | The ticket: 12, gen-12 or GEN-12. Required. |
+| `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+
+```sh
+clara timer resume --id TIMER --request-id example-6
+```
+
+Runs `timer.resume`.
+
+### clara timer finalize
+
+Confirm timer.
+
+```
+clara timer finalize --id <text> --request-id <text> [flags]
+```
+
+Save a reviewed stopped timer exactly once as a confirmed human session, after optional duration adjustment.
+
+| Flag | What it does |
+| --- | --- |
+| `--id <text>` | The ticket: 12, gen-12 or GEN-12. Required. |
+| `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+| `--minutes <n>` | The human-confirmed duration in whole minutes. |
+| `--note <text>` | A note for the log, in a sentence or two. |
+| `--confirm-long` | Confirm a timer that spans more than 24 hours. |
+
+```sh
+clara timer finalize --id TIMER --minutes 30 --request-id example-7
+```
+
+Runs `timer.finalize`.
+
+### clara timer discard
+
+Discard timer.
+
+```
+clara timer discard --id <text> --request-id <text> [flags]
+```
+
+Discard a timer after explicit confirmation without adding any logged time to the board.
+
+| Flag | What it does |
+| --- | --- |
+| `--id <text>` | The ticket: 12, gen-12 or GEN-12. Required. |
+| `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+| `--confirm` | Explicitly confirm discarding a timer. |
+
+```sh
+clara timer discard --id TIMER --confirm --request-id example-8
+```
+
+Runs `timer.discard`.
+
+### clara time settings
+
+Change time tracking settings.
+
+```
+clara time settings --timezone <text> --target <n> --request-id <text>
+```
+
+Configure the board timezone and optional weekly goal.
+
+| Flag | What it does |
+| --- | --- |
+| `--timezone <text>` | IANA board report timezone, such as America/New_York. Required. |
+| `--target <n>` | The other ticket. none clears it. Required. |
+| `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+
+```sh
+clara time settings --timezone America/New_York --target 900 --request-id example-9
+```
+
+Runs `time.settings`.
 
 ### clara stats
 

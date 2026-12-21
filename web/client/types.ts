@@ -220,6 +220,8 @@ export interface ProjectCard {
 }
 
 export interface Account {
+  hostedWorkspace?: boolean;
+  archived?: boolean;
   repo?: string;
   signedIn: boolean;
   /** `false` when GitHub gives the signed-in account read access to the repository only. */

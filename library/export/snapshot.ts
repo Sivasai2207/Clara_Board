@@ -65,7 +65,7 @@ async function questions(
   ask: Ask,
   board: BoardShape,
 ): Promise<[string, Record<string, unknown>][]> {
-  const asked: [string, Record<string, unknown>][] = [];
+  const asked: [string, Record<string, unknown>][] = [['time.report', {}]];
   // Every ticket a page can open: the live ones, and the archived ones the log links to.
   const every = (await ask('ticket.list', { query: '', archived: true })) as {
     tickets: { id: string }[];

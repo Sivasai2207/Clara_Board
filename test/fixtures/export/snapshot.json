@@ -269,6 +269,43 @@
     }
   ],
   "answers": {
+    "time.report {}": {
+      "value": {
+        "logs": [],
+        "timezone": "America/New_York",
+        "today": "2026-11-16",
+        "tickets": [
+          {
+            "id": "APP-1",
+            "title": "Send sign-in links by email",
+            "status": "done",
+            "type": "task",
+            "labels": [],
+            "archived": false,
+            "sprint": "S1"
+          },
+          {
+            "id": "APP-2",
+            "title": "Expire sign-in links",
+            "status": "blocked",
+            "type": "task",
+            "labels": [
+              "auth"
+            ],
+            "archived": false,
+            "sprint": "S1"
+          },
+          {
+            "id": "APP-3",
+            "title": "Rate-limit sign-in attempts",
+            "status": "todo",
+            "type": "task",
+            "labels": [],
+            "archived": false
+          }
+        ]
+      }
+    },
     "ticket.get {\"id\":\"APP-3\"}": {
       "value": {
         "ticket": {

@@ -25,6 +25,7 @@ import { BoardView } from './board/board.js';
 import { NeedsView } from './needs/needs.js';
 import type { ViewEntry } from './registry.js';
 
+const TimeView = lazy(() => import('./time/time.js').then((m) => m.TimeView));
 /** Fetched the first time it is shown: its charts are not needed to work the board. */
 const InsightsView = lazy(() => import('./insights/insights.js').then((m) => m.InsightsView));
 /** Fetched the first time it is shown, with the layout it draws by. */
@@ -107,6 +108,14 @@ export const BUILT_VIEWS: readonly ViewEntry[] = [
     title: 'Insights',
     icon: InsightsIcon,
     component: InsightsView,
+    filter: false,
+    listed: true,
+  },
+  {
+    name: 'time',
+    title: 'Time tracking',
+    icon: ActivityIcon,
+    component: TimeView,
     filter: false,
     listed: true,
   },
@@ -203,7 +212,9 @@ export const BUILT_VIEWS: readonly ViewEntry[] = [
  * settings changes the board, and what needs you is asked for the person signed in.
  */
 export const SNAPSHOT_VIEWS: readonly ViewEntry[] = BUILT_VIEWS.filter((view) =>
-  ['board', 'backlog', 'sprint', 'graph', 'activity', 'docs', 'insights'].includes(view.name),
+  ['board', 'backlog', 'sprint', 'graph', 'activity', 'docs', 'insights', 'time'].includes(
+    view.name,
+  ),
 ).map((view) =>
   // A snapshot keeps no brief, so its notes stand alone in the sidebar as Docs.
   view.name === 'docs' ? { ...view, title: 'Docs', component: DocsView, listed: true } : view,

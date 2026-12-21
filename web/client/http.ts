@@ -23,6 +23,7 @@ export interface HttpOptions {
   /** Where the API lives, ending in `/`: the page's own folder for `clara serve`. */
   base: string;
   key: string | undefined;
+  project?: string;
   fetch?: typeof fetch;
   /** Waits between tries to reconnect, in milliseconds; the last repeats. */
   backoff?: readonly number[];
@@ -67,8 +68,11 @@ export function httpClient(options: HttpOptions): ClaraClient {
     options.clearTimeout ??
     ((handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>));
   const backoff = options.backoff ?? BACKOFF;
-  const headers = (extra: Record<string, string> = {}): Record<string, string> =>
-    options.key === undefined ? extra : { ...extra, [KEY_HEADER]: options.key };
+  const headers = (extra: Record<string, string> = {}): Record<string, string> => ({
+    ...extra,
+    ...(options.key === undefined ? {} : { [KEY_HEADER]: options.key }),
+    ...(options.project ? { 'X-Clara-Project': options.project } : {}),
+  });
 
   async function request(path: string, init: RequestInit): Promise<Body> {
     let response: Response;

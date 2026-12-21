@@ -19,6 +19,7 @@ export const VIEWS = [
   'idea',
   'docs',
   'insights',
+  'time',
   'settings',
   'needs',
   'home',

@@ -2,6 +2,7 @@
  * Every operation, in one list (C4.1). The CLI, the MCP server, the REST API, the SDK and
  * the reference docs are all generated from it, and a test checks each door against it.
  */
+
 import { activityInbox, activityList, activityUndo } from './activity.js';
 import { runAnswer, runAsk } from './asks.js';
 import { attachmentAdd } from './attachments.js';
@@ -84,6 +85,7 @@ import {
   ticketUnlink,
   ticketUpdate,
 } from './tickets.js';
+import { TIME_OPERATIONS } from './time.js';
 import {
   ticketAnswer,
   ticketApprove,
@@ -103,6 +105,7 @@ import {
 export type AnyOperation = Operation<unknown, unknown>;
 
 export const OPERATIONS: readonly AnyOperation[] = [
+  ...TIME_OPERATIONS,
   projectInit,
   projectShow,
   projectStandup,

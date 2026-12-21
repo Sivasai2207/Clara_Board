@@ -6,6 +6,7 @@
  */
 import type { TargetedKeyboardEvent, TargetedPointerEvent } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { duration as parseTimeEstimate } from '../../../library/time/model.js';
 import type { Card, Sprint } from '../../client/types.js';
 import { Button, Chip, EmptyState, Hidden, Mark } from '../../components/ui.js';
 import {
@@ -869,6 +870,7 @@ function QuickAdd({
     else clara.ui.drafts.set(draft, value);
   };
 
+  const [estimate, setEstimate] = useState('');
   if (!open) {
     return (
       <Button
@@ -893,6 +895,7 @@ function QuickAdd({
     keep('');
     const answer = await clara.store.act<{ ticket: { id: string } }>('ticket.create', {
       title: value,
+      ...(estimate.trim() ? { estimate_minutes: parseTimeEstimate(estimate) ?? -1 } : {}),
       status: group.value === null ? 'backlog' : 'todo',
       ...(group.value === null ? {} : { sprint: group.value }),
     });
@@ -900,6 +903,7 @@ function QuickAdd({
       if ((field.current?.value ?? '') === '') keep(value);
       return;
     }
+    setEstimate('');
     clara.store.say(`Added ${answer.value.ticket.id} to ${title}.`);
   };
 
@@ -911,6 +915,18 @@ function QuickAdd({
         void send();
       }}
     >
+      <details>
+        <summary>More fields</summary>
+        <label>
+          Time estimate{' '}
+          <input
+            class="input input-sm"
+            placeholder="2h 30m"
+            value={estimate}
+            onInput={(e) => setEstimate(e.currentTarget.value)}
+          />
+        </label>
+      </details>
       <label class="visually-hidden" for={`${group.key}-add`}>
         New ticket in {title}
       </label>
@@ -929,7 +945,7 @@ function QuickAdd({
           }
         }}
         onBlur={() => {
-          if (text.trim() === '') onOpen(false);
+          if (text.trim() === '' && estimate.trim() === '') onOpen(false);
         }}
       />
       <Button size="sm" type="submit" disabled={text.trim() === ''}>

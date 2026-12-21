@@ -7,6 +7,7 @@
 import { type ComponentChildren, Fragment } from 'preact';
 import { useState } from 'preact/hooks';
 import { TICKET_TYPES } from '../../../library/model/types.js';
+import { duration, hm } from '../../../library/time/model.js';
 import type { Card } from '../../client/types.js';
 import { PullRequest } from '../../components/pull-request.js';
 import { Chip, Hidden, Mark } from '../../components/ui.js';
@@ -14,6 +15,7 @@ import { CloseIcon, PriorityIcon, StatusIcon } from '../../icons.js';
 import { actorName, isAgent, priorityLabel, shortDate, statusLabel } from '../../lib/format.js';
 import { openPicker, type PickerKind, takeWhy, updateTicket } from '../../state/actions.js';
 import { type Clara, canChange, useClara } from '../../state/context.js';
+import { TicketTimeValues } from '../time/common.js';
 import { InlineInput, InlineSelect } from './inline.js';
 import type { Front } from './panel.js';
 
@@ -205,6 +207,12 @@ function ReadFields({ front }: { front: Front }) {
       <Row label="Points">
         <Value text={front.points === undefined ? undefined : String(front.points)} />
       </Row>
+      <Row label="Time estimate">
+        <Value
+          text={front.estimate_minutes === undefined ? undefined : hm(front.estimate_minutes)}
+        />
+      </Row>
+      <TicketTimeValues id={front.id} estimate={front.estimate_minutes} />
       <Row label="Labels">
         <Labels front={front} live={false} known={[]} />
       </Row>
@@ -408,6 +416,24 @@ export function Fields({ front, live }: { front: Front; live: boolean }) {
           }
         />
       </Row>
+      <Row label="Time estimate" htmlFor={field('estimate_minutes')}>
+        <InlineInput
+          id={field('estimate_minutes')}
+          value={front.estimate_minutes === undefined ? '' : hm(front.estimate_minutes)}
+          placeholder="2h 30m"
+          readOnly={!live}
+          onSave={(value) =>
+            saveField(
+              clara,
+              front,
+              'estimate_minutes',
+              value.trim() === '' ? null : (duration(value) ?? -1),
+              'Time estimate updated.',
+            )
+          }
+        />
+      </Row>
+      <TicketTimeValues id={front.id} estimate={front.estimate_minutes} />
       <Row label="Labels">
         <Labels front={front} live={live} known={known} />
       </Row>
