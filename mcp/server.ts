@@ -36,6 +36,11 @@ import {
 
 export interface ClaraServerOptions {
   readOnly?: boolean;
+  /** Organization bearer credentials offer only their explicit, reviewed tool subset. */
+  restricted?: {
+    tools: readonly ToolSpec[];
+    authorizeOperation(name: string, input: Record<string, unknown>): void;
+  };
   /** The board, for one tool call. It throws NO_BOARD while there is none. */
   session(): Session;
   /** `CLARA_ACTOR` as the server was started. It names the agent when it names an agent. */
@@ -206,8 +211,8 @@ export function advertisedInput(tool: ToolSpec): JsonSchemaObject {
  * A tool's input as the SDK wants it: JSON Schema to list, and a check that only asks for an
  * object. The operation checks the fields itself, with the error and hint every door gives.
  */
-function inputSchema(tool: ToolSpec): StandardSchemaWithJSON<Args, Args> {
-  const json = advertisedInput(tool);
+function inputSchema(tool: ToolSpec, restricted = false): StandardSchemaWithJSON<Args, Args> {
+  const json = restricted ? toolInput(tool) : advertisedInput(tool);
   return {
     '~standard': {
       version: 1,
@@ -251,19 +256,24 @@ function refusal(tool: ToolSpec, error: unknown): CallToolResult {
 export function createServer(options: ClaraServerOptions): McpServer {
   const server = new McpServer(
     { name: 'clara', title: 'Clara', version: VERSION },
-    { instructions: INSTRUCTIONS },
+    {
+      instructions: options.restricted
+        ? 'This credential is limited to the project and tools shown. Never impersonate a person or operate outside this project.'
+        : INSTRUCTIONS,
+    },
   );
   /** Who this connection's first call acted as; every later call acts as the same agent. */
   let pinned: string | undefined;
   const run = options.run;
   const offered =
-    options.planRun !== undefined
+    options.restricted?.tools ??
+    (options.planRun !== undefined
       ? TOOLS.filter((tool) =>
           (options.planPurpose === 'ask' ? ASK_RUN_TOOLS : PLAN_RUN_TOOLS).includes(tool.name),
         )
       : run === undefined
         ? TOOLS
-        : [...TOOLS, ...RUN_TOOLS];
+        : [...TOOLS, ...RUN_TOOLS]);
   for (const tool of offered) {
     const reads = readsOnly(tool);
     server.registerTool(
@@ -271,7 +281,7 @@ export function createServer(options: ClaraServerOptions): McpServer {
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: inputSchema(tool),
+        inputSchema: inputSchema(tool, !!options.restricted),
         annotations: reads
           ? {
               readOnlyHint: true,
@@ -288,6 +298,16 @@ export function createServer(options: ClaraServerOptions): McpServer {
       },
       async (args, context) => {
         try {
+          if (
+            options.restricted &&
+            Object.keys(args).some((key) => !Object.hasOwn(toolInput(tool).properties ?? {}, key))
+          ) {
+            throw fail(
+              'INVALID_INPUT',
+              'This credential does not allow those arguments.',
+              'Use only the listed tool fields.',
+            );
+          }
           const { actor: asked, ...given } = args;
           const input = tool.inRun === true ? { ...given, run } : given;
           const actor = resolveAgent({
@@ -300,6 +320,7 @@ export function createServer(options: ClaraServerOptions): McpServer {
           const session = options.session();
           const warnings: string[] = [];
           const call: Call = async (operation, given) => {
+            options.restricted?.authorizeOperation(operation.name, given);
             if (options.readOnly && !operation.readOnly)
               throw fail(
                 'NO_ACCESS',
@@ -320,17 +341,33 @@ export function createServer(options: ClaraServerOptions): McpServer {
           return text(notes.length === 0 ? answer : `${answer}\n\n${notes.join('\n')}`);
         } catch (error) {
           if (!isClaraError(error)) options.onBug?.(error);
+          if (
+            options.restricted &&
+            (!isClaraError(error) ||
+              ['INTERNAL', 'STORAGE_ERROR', 'GITHUB_ERROR', 'GIT_ERROR'].includes(error.code))
+          ) {
+            return refusal(
+              tool,
+              fail(
+                'STORAGE_ERROR',
+                'The project could not complete this operation.',
+                'Retry or contact the administrator.',
+              ),
+            );
+          }
           return refusal(tool, error);
         }
       },
     );
   }
-  registerResources(server, {
-    session: options.session,
-    actor: (context) =>
-      resolveAgent({ fixed: options.actor, client: clientName(server, context), pinned }),
-    onBug: options.onBug,
-  });
-  registerPrompts(server);
+  if (!options.restricted) {
+    registerResources(server, {
+      session: options.session,
+      actor: (context) =>
+        resolveAgent({ fixed: options.actor, client: clientName(server, context), pinned }),
+      onBug: options.onBug,
+    });
+    registerPrompts(server);
+  }
   return server;
 }

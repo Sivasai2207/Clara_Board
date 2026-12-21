@@ -1,3 +1,4 @@
+import { organizationActor } from '../state/organization.js';
 /**
  * Words and numbers as the web app writes them (docs/DESIGN.md, "Words"): statuses named the
  * way the CLI names them, agents by their profile name, recent times relative.
@@ -40,7 +41,7 @@ export function isAgent(actor: string | undefined): boolean {
 
 /** `agent:claude` reads "claude"; a person reads as their name. */
 export function actorName(actor: string): string {
-  return isAgent(actor) ? actor.slice('agent:'.length) : actor;
+  return isAgent(actor) ? actor.slice('agent:'.length) : (organizationActor(actor) ?? actor);
 }
 
 /** Up to two letters for a person's mark, one for an agent's. */

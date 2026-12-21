@@ -256,7 +256,7 @@ export const ticketComment = defineOperation({
     const data: Record<string, unknown> = { text: input.text };
     if (mentioned.length > 0) data.mentions = mentioned;
     const unknown = mentioned.filter(
-      (name) => !isAgentActor(name) && !tx.config.people.includes(name),
+      (name) => !isAgentActor(name) && !tx.eligiblePeople.includes(name),
     );
     if (unknown.length > 0) {
       tx.warn(`${unknown.map((name) => `@${name}`).join(', ')} is not in config.json's people.`);

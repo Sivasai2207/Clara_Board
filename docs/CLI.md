@@ -2535,7 +2535,7 @@ Edit work log.
 clara worklog edit --id <text> --revision <text> --date <text> --minutes <n> --request-id <text> [flags]
 ```
 
-Change your own log using its current revision, preserving its original author and stable identity.
+Change a log using its current revision, preserving its original author. In hosted organization mode, an authorized admin needs a correction reason for other authors.
 
 | Flag | What it does |
 | --- | --- |
@@ -2545,6 +2545,7 @@ Change your own log using its current revision, preserving its original author a
 | `--minutes <n>` | The human-confirmed duration in whole minutes. Required. |
 | `--note <text>` | A note for the log, in a sentence or two. |
 | `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+| `--reason <text>` | What is in the way. |
 
 ```sh
 clara worklog edit --id LOG --revision REV --date 2026-12-21 --minutes 30 --request-id example-2
@@ -2557,16 +2558,17 @@ Runs `worklog.edit`.
 Delete work log.
 
 ```
-clara worklog delete --id <text> --revision <text> --request-id <text>
+clara worklog delete --id <text> --revision <text> --request-id <text> [flags]
 ```
 
-Tombstone your own work log using its current revision, leaving the audit history intact.
+Tombstone your work log using its current revision, leaving history intact. In hosted organization mode, an authorized admin needs a correction reason for other authors.
 
 | Flag | What it does |
 | --- | --- |
 | `--id <text>` | The ticket: 12, gen-12 or GEN-12. Required. |
 | `--revision <text>` | The current immutable event revision of the work log. Required. |
 | `--request-id <text>` | A unique retry key; reuse it only for the same request. Required. |
+| `--reason <text>` | What is in the way. |
 
 ```sh
 clara worklog delete --id LOG --revision REV --request-id example-3

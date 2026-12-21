@@ -36,6 +36,14 @@ export interface Session {
   cache?: BoardCache;
   /** Check every result against the operation's output schema. On in tests. */
   checkOutput?: boolean;
+  /** Optional organization policy: resolve primary team from authoritative request snapshot. */
+  resolveReportingTeam?(actor: string, date: string): string | null;
+  /** Verified mapping from a stable organization identity to the historical author, if any. */
+  ownsReportingActor?(actor: string): boolean;
+  /** Only a global organization administrator may correct another person's time with a reason. */
+  correctReportingTime?: boolean;
+  /** Authoritative project roster in hosted organization mode; does not rewrite config. */
+  organizationPeople?: readonly string[];
   /**
    * The run Clara started that the caller works in, from `CLARA_RUN` or `CLARA_PLAN_RUN`.
    * An agent in a run does not answer runs, accept notes or trust commands (D-157).
@@ -238,6 +246,12 @@ export async function execute<I, O>(
       ...(session.machine === undefined ? {} : { machine: session.machine }),
       ...(session.run === undefined ? {} : { run: session.run }),
       sleep,
+      ...(session.resolveReportingTeam
+        ? { resolveReportingTeam: session.resolveReportingTeam }
+        : {}),
+      ...(session.ownsReportingActor ? { ownsReportingActor: session.ownsReportingActor } : {}),
+      ...(session.correctReportingTime ? { correctReportingTime: true } : {}),
+      ...(session.organizationPeople ? { organizationPeople: session.organizationPeople } : {}),
     });
     if (!operation.readOnly) await tx.followLog();
     let value = await operation.run(tx, input);

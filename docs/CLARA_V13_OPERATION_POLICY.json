@@ -1,0 +1,1599 @@
+{
+  "rest": [
+    {
+      "name": "time.report",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk",
+        "mcp"
+      ]
+    },
+    {
+      "name": "worklog.list",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "timer.status",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "worklog.add",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "worklog.edit",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "worklog.delete",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "timer.start",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "timer.stop",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "timer.resume",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "timer.discard",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "timer.finalize",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "time.settings",
+      "readOnly": false,
+      "policy": "admin-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "project.init",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "name": "project.show",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "project.standup",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "project.migrate",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "name": "idea.get",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "idea.update",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "board.get",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "board.at",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "config.get",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "config.set",
+      "readOnly": false,
+      "policy": "admin-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.create",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.get",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.context",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.review",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.changes",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.list",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.next",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.update",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.assign",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.move",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.claim",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.release",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.block",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.answer",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.comment",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "attachment.add",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.checkpoint",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.complete",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "verify.record",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": []
+    },
+    {
+      "name": "ticket.approve",
+      "readOnly": false,
+      "policy": "admin-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.merged",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": []
+    },
+    {
+      "name": "ticket.request_changes",
+      "readOnly": false,
+      "policy": "admin-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.reject",
+      "readOnly": false,
+      "policy": "admin-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "sync.apply",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": []
+    },
+    {
+      "name": "run.start",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": []
+    },
+    {
+      "name": "run.finish",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": []
+    },
+    {
+      "name": "run.ask",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "mcp"
+      ]
+    },
+    {
+      "name": "run.answer",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "run.list",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "run.get",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "run.stop",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "session.list",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "session.open",
+      "readOnly": true,
+      "policy": "deny",
+      "doors": [
+        "rest"
+      ]
+    },
+    {
+      "name": "session.begin",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": []
+    },
+    {
+      "name": "session.end",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": []
+    },
+    {
+      "name": "pr.list",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.link",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.unlink",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.rank",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.archive",
+      "readOnly": false,
+      "policy": "admin-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "ticket.restore",
+      "readOnly": false,
+      "policy": "admin-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "sprint.create",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "sprint.update",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "sprint.start",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "sprint.close",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "sprint.list",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "sprint.show",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "sprint.burndown",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "release.create",
+      "readOnly": false,
+      "policy": "admin-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "release.ship",
+      "readOnly": false,
+      "policy": "admin-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "release.list",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "routine.list",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "routine.run",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "board.import",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "name": "insights.flow",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "insights.forecast",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "insights.scorecard",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "insights.work",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "knowledge.list",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "knowledge.get",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "knowledge.propose",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "knowledge.accept",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "knowledge.reject",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "knowledge.pages",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "knowledge.page",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.map",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.read",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.search",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.write",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.init",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.lint",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.index",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.pull",
+      "readOnly": true,
+      "policy": "deny",
+      "doors": [
+        "rest"
+      ]
+    },
+    {
+      "name": "brain.capture",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.rename",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "brain.delete",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "plan.propose",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "plan.list",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "plan.show",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "plan.edit",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "plan.apply",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "mcp",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "plan.discard",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "board.scan",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "name": "view.list",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "view.save",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "view.delete",
+      "readOnly": false,
+      "policy": "project-member-write",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "template.list",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "activity.list",
+      "readOnly": true,
+      "policy": "project-member-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "activity.undo",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "activity.inbox",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "doctor.check",
+      "readOnly": true,
+      "policy": "manager-read",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    },
+    {
+      "name": "doctor.fix",
+      "readOnly": false,
+      "policy": "deny",
+      "doors": [
+        "cli",
+        "rest",
+        "sdk"
+      ]
+    }
+  ],
+  "mcp": [
+    {
+      "tool": "clara_project",
+      "requiredScope": "tickets:read",
+      "roles": [
+        "OWNER",
+        "ADMIN",
+        "USER"
+      ],
+      "projectResolution": "credential.projectId+workspaceId+currentACL",
+      "operations": [
+        {
+          "name": "project.show",
+          "readOnly": true,
+          "allowed": true
+        },
+        {
+          "name": "idea.get",
+          "readOnly": true,
+          "allowed": true
+        },
+        {
+          "name": "ticket.list",
+          "readOnly": true,
+          "allowed": true
+        },
+        {
+          "name": "ticket.next",
+          "readOnly": true,
+          "allowed": true
+        },
+        {
+          "name": "time.report",
+          "readOnly": true,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [
+        "time"
+      ],
+      "sideEffects": "read audit only",
+      "output": "native rendered tool text (no raw storage or secrets)"
+    },
+    {
+      "tool": "clara_next",
+      "requiredScope": "tickets:read",
+      "roles": [
+        "OWNER",
+        "ADMIN",
+        "USER"
+      ],
+      "projectResolution": "credential.projectId+workspaceId+currentACL",
+      "operations": [
+        {
+          "name": "ticket.next",
+          "readOnly": true,
+          "allowed": true
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "read audit only",
+      "output": "native rendered tool text (no raw storage or secrets)"
+    },
+    {
+      "tool": "clara_list",
+      "requiredScope": "tickets:read",
+      "roles": [
+        "OWNER",
+        "ADMIN",
+        "USER"
+      ],
+      "projectResolution": "credential.projectId+workspaceId+currentACL",
+      "operations": [
+        {
+          "name": "ticket.list",
+          "readOnly": true,
+          "allowed": true
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "read audit only",
+      "output": "native rendered tool text (no raw storage or secrets)"
+    },
+    {
+      "tool": "clara_get",
+      "requiredScope": "tickets:read",
+      "roles": [
+        "OWNER",
+        "ADMIN",
+        "USER"
+      ],
+      "projectResolution": "credential.projectId+workspaceId+currentACL",
+      "operations": [
+        {
+          "name": "ticket.get",
+          "readOnly": true,
+          "allowed": true
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "read audit only",
+      "output": "native rendered tool text (no raw storage or secrets)"
+    },
+    {
+      "tool": "clara_context",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "ticket.context",
+          "readOnly": true,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_create",
+      "requiredScope": "tickets:write",
+      "roles": [
+        "OWNER",
+        "ADMIN",
+        "USER"
+      ],
+      "projectResolution": "credential.projectId+workspaceId+currentACL",
+      "operations": [
+        {
+          "name": "ticket.create",
+          "readOnly": false,
+          "allowed": true
+        }
+      ],
+      "deniedFields": [
+        "assignee",
+        "status",
+        "repos",
+        "model",
+        "effort"
+      ],
+      "sideEffects": "native project write + atomic audit",
+      "output": "native rendered tool text (no raw storage or secrets)"
+    },
+    {
+      "tool": "clara_update",
+      "requiredScope": "tickets:write",
+      "roles": [
+        "OWNER",
+        "ADMIN",
+        "USER"
+      ],
+      "projectResolution": "credential.projectId+workspaceId+currentACL",
+      "operations": [
+        {
+          "name": "ticket.update",
+          "readOnly": false,
+          "allowed": true
+        }
+      ],
+      "deniedFields": [
+        "branch",
+        "pr",
+        "repos",
+        "model",
+        "effort"
+      ],
+      "sideEffects": "native project write + atomic audit",
+      "output": "native rendered tool text (no raw storage or secrets)"
+    },
+    {
+      "tool": "clara_claim",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "ticket.claim",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_release",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "ticket.release",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_checkpoint",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "ticket.checkpoint",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_block",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "ticket.block",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_comment",
+      "requiredScope": "comments:write",
+      "roles": [
+        "OWNER",
+        "ADMIN",
+        "USER"
+      ],
+      "projectResolution": "credential.projectId+workspaceId+currentACL",
+      "operations": [
+        {
+          "name": "ticket.comment",
+          "readOnly": false,
+          "allowed": true
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "native project write + atomic audit",
+      "output": "native rendered tool text (no raw storage or secrets)"
+    },
+    {
+      "tool": "clara_complete",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "ticket.complete",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_review",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "ticket.approve",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "ticket.request_changes",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_plan_propose",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "plan.propose",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_schedule",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "ticket.move",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "plan.apply",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "sprint.create",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "sprint.start",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "sprint.close",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_sprint",
+      "requiredScope": "tickets:read",
+      "roles": [
+        "OWNER",
+        "ADMIN",
+        "USER"
+      ],
+      "projectResolution": "credential.projectId+workspaceId+currentACL",
+      "operations": [
+        {
+          "name": "sprint.show",
+          "readOnly": true,
+          "allowed": true
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "read audit only",
+      "output": "native rendered tool text (no raw storage or secrets)"
+    },
+    {
+      "tool": "clara_standup",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "project.standup",
+          "readOnly": true,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_brain",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "brain.search",
+          "readOnly": true,
+          "allowed": false
+        },
+        {
+          "name": "brain.read",
+          "readOnly": true,
+          "allowed": false
+        },
+        {
+          "name": "brain.write",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "brain.rename",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "brain.delete",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "brain.capture",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "knowledge.propose",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "brain.map",
+          "readOnly": true,
+          "allowed": false
+        },
+        {
+          "name": "brain.lint",
+          "readOnly": true,
+          "allowed": false
+        },
+        {
+          "name": "brain.index",
+          "readOnly": false,
+          "allowed": false
+        },
+        {
+          "name": "brain.init",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    },
+    {
+      "tool": "clara_permission",
+      "requiredScope": null,
+      "roles": [],
+      "projectResolution": null,
+      "operations": [
+        {
+          "name": "run.ask",
+          "readOnly": false,
+          "allowed": false
+        }
+      ],
+      "deniedFields": [],
+      "sideEffects": "denied",
+      "output": "none"
+    }
+  ]
+}

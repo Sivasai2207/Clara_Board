@@ -223,7 +223,7 @@ It takes an empty object, `{}`.
 
 ### worklog.edit
 
-**Edit work log.** Change your own log using its current revision, preserving its original author and stable identity.
+**Edit work log.** Change a log using its current revision, preserving its original author. In hosted organization mode, an authorized admin needs a correction reason for other authors.
 
 `POST /api/ops/worklog.edit`. Changes the board. Only a person may call it, as the local server does.
 
@@ -235,10 +235,11 @@ It takes an empty object, `{}`.
 | `minutes` | whole number from 1 to 1440 | yes | The human-confirmed duration in whole minutes. |
 | `note` | string, up to 1000 characters |  | A note for the log, in a sentence or two. |
 | `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+| `reason` | string, up to 500 characters |  | What is in the way. |
 
 ### worklog.delete
 
-**Delete work log.** Tombstone your own work log using its current revision, leaving the audit history intact.
+**Delete work log.** Tombstone your work log using its current revision, leaving history intact. In hosted organization mode, an authorized admin needs a correction reason for other authors.
 
 `POST /api/ops/worklog.delete`. Changes the board. Only a person may call it, as the local server does.
 
@@ -247,6 +248,7 @@ It takes an empty object, `{}`.
 | `id` | string, up to 256 characters | yes | The ticket: 12, gen-12 or GEN-12. |
 | `revision` | string, up to 256 characters | yes | The current immutable event revision of the work log. |
 | `request_id` | string, up to 128 characters | yes | A unique retry key; reuse it only for the same request. |
+| `reason` | string, up to 500 characters |  | What is in the way. |
 
 ### timer.start
 

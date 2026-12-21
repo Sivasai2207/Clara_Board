@@ -18,6 +18,7 @@ import {
   suggest,
 } from '../lib/suggest.js';
 import { canChange, useClara } from '../state/context.js';
+import { organizationProject } from '../state/organization.js';
 import { formatRoute } from '../state/router.js';
 import type { ViewEntry } from '../views/registry.js';
 
@@ -210,9 +211,25 @@ export function Header({ views }: { views: readonly ViewEntry[] }) {
         }}
       />
       <h1 class="header-title">{view?.title}</h1>
+      {organizationProject() && (
+        <span
+          class="org-project-crumb"
+          title={organizationProject()?.workspaceName + ' / ' + organizationProject()?.projectName}
+        >
+          {organizationProject()?.workspaceName} / {organizationProject()?.projectName}
+        </span>
+      )}
       {view?.filter === true ? <Filter key={view.name} /> : <div class="header-space" />}
       <div class="header-end">
         <HeaderTimer />
+        {organizationProject() && route.view === 'home' && (
+          <a
+            class="button button-sm button-secondary"
+            href={formatRoute({ view: 'members', params: {} })}
+          >
+            People
+          </a>
+        )}
         <Counter views={views} />
         <button
           type="button"

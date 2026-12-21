@@ -81,12 +81,25 @@ export function concerns(
   return false;
 }
 
+/** The organization timeline is a project work feed, not the private time/audit stream. */
+export function publicOrganizationActivity(event: Pick<Event, 'kind'>): boolean {
+  const kind = event.kind;
+  return (
+    !kind.startsWith('worklog_') &&
+    !kind.startsWith('timer_') &&
+    kind !== 'config_changed' &&
+    kind !== 'verified'
+  );
+}
+
 /** What `activityFeed` is asked for: every event, or one ticket's, or one actor's. */
 export interface FeedAsk {
   /** A ticket id as the board writes it, `GEN-12`. */
   ticket?: string | undefined;
   actor?: string | undefined;
   limit: number;
+  /** Apply authorization before slicing and computing whether more visible events remain. */
+  allow?(event: Event): boolean;
 }
 
 /**
@@ -103,7 +116,8 @@ export function activityFeed(
   const matched = effective.filter(
     (event) =>
       (ask.ticket === undefined || concerns(event, ask.ticket, moved)) &&
-      (ask.actor === undefined || event.actor === ask.actor),
+      (ask.actor === undefined || event.actor === ask.actor) &&
+      (ask.allow === undefined || ask.allow(event)),
   );
   matched.reverse();
   return { events: matched.slice(0, ask.limit), more: matched.length > ask.limit };

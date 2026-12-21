@@ -12,9 +12,14 @@ import {
 import { Dialog } from '../../components/dialog.js';
 import { Actor, Button, Field } from '../../components/ui.js';
 import { canChange, useClara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
 import { isRefusal } from '../../state/store.js';
 
 export const token = () => crypto.randomUUID();
+function ownsTime(log: Worklog, actor: string | undefined): boolean {
+  const mapping = organizationProject()?.legacyActor;
+  return log.actor === actor || (!!mapping && log.actor === mapping);
+}
 export function useTime() {
   const { store } = useClara();
   const version = store.board.value?.version;
@@ -53,6 +58,8 @@ export function LogDialog({
   const [date, setDate] = useState(draft.date);
   const [text, setText] = useState(draft.log ? hm(draft.log.minutes) : '');
   const [note, setNote] = useState(draft.log?.note ?? '');
+  const [reason, setReason] = useState('');
+  const correcting = !!draft.log && !ownsTime(draft.log, store.me.value);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,7 +73,8 @@ export function LogDialog({
     min !== undefined &&
     Number.isInteger(min) &&
     min > 0 &&
-    min <= 1440;
+    min <= 1440 &&
+    (!correcting || (organizationProject()?.admin === true && reason.trim().length > 0));
   async function save() {
     if (!valid || busy) return;
     setBusy(true);
@@ -77,10 +85,10 @@ export function LogDialog({
         ...(l ? { id: l.id, revision: l.revision } : { ticket }),
         date,
         minutes: min,
-        note,
+        ...(correcting ? { reason: reason.trim() } : { note }),
         request_id: req.current,
       },
-      { quiet: true, done: 'Time logged' },
+      { quiet: true, done: correcting ? 'Time corrected' : 'Time logged' },
     );
     setBusy(false);
     if (isRefusal(r)) {
@@ -93,7 +101,7 @@ export function LogDialog({
   return (
     <Dialog
       open
-      title={draft.log ? 'Edit time' : 'Log time'}
+      title={correcting ? 'Correct time' : draft.log ? 'Edit time' : 'Log time'}
       onClose={() => {
         if (!busy) close();
       }}
@@ -103,7 +111,7 @@ export function LogDialog({
             Cancel
           </Button>
           <Button kind="primary" disabled={!valid || busy} onClick={() => void save()}>
-            Save time
+            {correcting ? 'Save correction' : 'Save time'}
           </Button>
         </>
       }
@@ -210,15 +218,38 @@ export function LogDialog({
             </Field>
           </div>
         </details>
-        <Field id="time-note" label="Note">
-          <textarea
-            id="time-note"
-            class="textarea"
-            maxLength={1000}
-            value={note}
-            onInput={(e) => setNote(e.currentTarget.value)}
-          />
-        </Field>
+        {correcting && draft.log ? (
+          <>
+            <p>
+              Correcting time for <Actor actor={draft.log.actor} />. The original author and private
+              note are preserved; your reason is recorded in the audit.
+            </p>
+            <Field
+              id="time-correction-reason"
+              label="Correction reason"
+              hint="Required; maximum 500 characters."
+            >
+              <textarea
+                id="time-correction-reason"
+                class="textarea"
+                maxLength={500}
+                required
+                value={reason}
+                onInput={(e) => setReason(e.currentTarget.value)}
+              />
+            </Field>
+          </>
+        ) : (
+          <Field id="time-note" label="Note">
+            <textarea
+              id="time-note"
+              class="textarea"
+              maxLength={1000}
+              value={note}
+              onInput={(e) => setNote(e.currentTarget.value)}
+            />
+          </Field>
+        )}
         {error && <p role="alert">{error}</p>}
       </div>
     </Dialog>
@@ -425,6 +456,82 @@ export function HeaderTimer() {
   const { data, setData } = useTime();
   return data?.timer ? <TimerControls data={data} saved={setData} compact /> : null;
 }
+/** Cross-author deletion is an audited correction rather than an anonymous browser prompt. */
+function CorrectDeleteDialog({
+  log,
+  close,
+  saved,
+}: {
+  log: Worklog;
+  close: () => void;
+  saved: (d: TimeData) => void;
+}) {
+  const { store } = useClara();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const req = useRef(token());
+  async function remove() {
+    if (busy || !reason.trim()) return;
+    setBusy(true);
+    const r = await store.act<TimeData>(
+      'worklog.delete',
+      { id: log.id, revision: log.revision, reason: reason.trim(), request_id: req.current },
+      { quiet: true, done: 'Time correction saved' },
+    );
+    setBusy(false);
+    if (isRefusal(r)) {
+      setError(r.message);
+      return;
+    }
+    saved(r.value);
+    close();
+  }
+  return (
+    <Dialog
+      open
+      title="Delete another person’s work log"
+      onClose={() => {
+        if (!busy) close();
+      }}
+      footer={
+        <>
+          <Button disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+          <Button kind="danger" disabled={busy || !reason.trim()} onClick={() => void remove()}>
+            Delete work log
+          </Button>
+        </>
+      }
+    >
+      <div class="form">
+        <p>
+          {log.ticket} · {log.date} · {hm(log.minutes)} · <Actor actor={log.actor} />
+        </p>
+        <p>
+          The entry will be removed from reported totals, with its original record and the
+          correction retained in history.
+        </p>
+        <Field
+          id="delete-correction-reason"
+          label="Correction reason"
+          hint="Required; maximum 500 characters."
+        >
+          <textarea
+            class="textarea"
+            id="delete-correction-reason"
+            required
+            maxLength={500}
+            value={reason}
+            onInput={(e) => setReason(e.currentTarget.value)}
+          />
+        </Field>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    </Dialog>
+  );
+}
 export function Logs({
   logs,
   data,
@@ -441,8 +548,14 @@ export function Logs({
   const clara = useClara();
   const { store, router } = clara;
   const [page, setPage] = useState(0);
+  const [deleting, setDeleting] = useState<Worklog>();
   const per = 25;
+  const admin = organizationProject()?.admin === true;
   async function remove(l: Worklog) {
+    if (admin && !ownsTime(l, store.me.value)) {
+      setDeleting(l);
+      return;
+    }
     if (!window.confirm('Delete this work log?')) return;
     const r = await store.act<TimeData>(
       'worklog.delete',
@@ -493,15 +606,14 @@ export function Logs({
                 <td data-label="Time">
                   {hm(
                     selectedDate
-                      ? (allocations(l, data.timezone).find((a) => a.date === selectedDate)
-                          ?.minutes ?? 0)
+                      ? (allocations(l).find((a) => a.date === selectedDate)?.minutes ?? 0)
                       : l.minutes,
                   )}
                 </td>
                 <td data-label="Note">{l.note}</td>
                 <td data-label="Source">{l.source}</td>
                 <td>
-                  {canChange(clara) && store.me.value === l.actor && (
+                  {canChange(clara) && (admin || ownsTime(l, store.me.value)) && (
                     <div class="time-actions">
                       <Button
                         size="sm"
@@ -532,6 +644,9 @@ export function Logs({
             Next
           </Button>
         </div>
+      )}
+      {deleting && (
+        <CorrectDeleteDialog log={deleting} close={() => setDeleting(undefined)} saved={saved} />
       )}
     </>
   );
@@ -575,6 +690,7 @@ export function TicketWorklogs({ id }: { id: string }) {
 }
 export function TicketTimeValues({ id, estimate }: { id: string; estimate?: number }) {
   const { data } = useTime();
+  const ownOnly = organizationProject() !== undefined && !organizationProject()?.canManage;
   const actual = data?.logs.filter((l) => l.ticket === id).reduce((s, l) => s + l.minutes, 0);
   const descendants =
     data?.tickets.filter((t) => {
@@ -597,7 +713,7 @@ export function TicketTimeValues({ id, estimate }: { id: string; estimate?: numb
   return (
     <>
       <div class="prop">
-        <span class="prop-label">Time spent</span>
+        <span class="prop-label">{ownOnly ? 'My time spent' : 'Time spent'}</span>
         <div class="prop-value">
           <span class="prop-static">
             {actual === undefined ? '—' : hm(actual)}
@@ -606,7 +722,7 @@ export function TicketTimeValues({ id, estimate }: { id: string; estimate?: numb
         </div>
       </div>
       <div class="prop">
-        <span class="prop-label">Remaining</span>
+        <span class="prop-label">{ownOnly ? 'Estimate − my time' : 'Remaining'}</span>
         <div class="prop-value">
           <span class="prop-static">
             {estimate === undefined || actual === undefined
