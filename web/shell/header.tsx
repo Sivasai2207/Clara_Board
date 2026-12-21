@@ -191,6 +191,8 @@ function Counter({ views }: { views: readonly ViewEntry[] }) {
   );
 }
 
+import { HeaderTimer } from '../views/time/time.js';
+
 export function Header({ views }: { views: readonly ViewEntry[] }) {
   const clara = useClara();
   const { router, ui } = clara;
@@ -210,6 +212,7 @@ export function Header({ views }: { views: readonly ViewEntry[] }) {
       <h1 class="header-title">{view?.title}</h1>
       {view?.filter === true ? <Filter key={view.name} /> : <div class="header-space" />}
       <div class="header-end">
+        <HeaderTimer />
         <Counter views={views} />
         <button
           type="button"

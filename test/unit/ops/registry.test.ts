@@ -24,6 +24,7 @@ import * as sprints from '../../../library/ops/sprints.js';
 import * as sync from '../../../library/ops/sync.js';
 import * as templates from '../../../library/ops/templates.js';
 import * as tickets from '../../../library/ops/tickets.js';
+import * as time from '../../../library/ops/time.js';
 import * as workflow from '../../../library/ops/workflow.js';
 
 function looksLikeOperation(value: unknown): boolean {
@@ -55,6 +56,7 @@ describe('the operations registry', () => {
       sync,
       templates,
       tickets,
+      time,
       workflow,
     ];
     const defined = modules.flatMap((module) => Object.values(module).filter(looksLikeOperation));

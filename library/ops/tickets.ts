@@ -190,6 +190,7 @@ export const ticketCreate = defineOperation({
     priority: z.enum(PRIORITIES).optional(),
     status: z.enum(['backlog', 'todo']).optional(),
     points: pointsSchema.optional(),
+    estimate_minutes: z.number().int().min(1).max(1000000).optional(),
     assignee: assigneeSchema.optional(),
     labels: z.array(labelSchema).max(50).default([]),
     epic: idIn.optional(),
@@ -243,6 +244,7 @@ export const ticketCreate = defineOperation({
     const epic = input.epic ?? template?.epic;
     const release = input.release ?? template?.release;
     if (points !== undefined) ticket.points = points;
+    if (input.estimate_minutes !== undefined) ticket.estimate_minutes = input.estimate_minutes;
     if (input.assignee !== undefined) ticket.assignee = input.assignee;
     if (epic !== undefined) ticket.epic = epicFor(tx, ticket, epic);
     if (input.parent !== undefined) ticket.parent = parentFor(tx, id, input.parent);
@@ -380,6 +382,7 @@ const REMEMBERED = [
   'type',
   'priority',
   'points',
+  'estimate_minutes',
   'sprint',
   'epic',
   'release',
@@ -393,6 +396,7 @@ const FIELDS = [
   'type',
   'priority',
   'points',
+  'estimate_minutes',
   'labels',
   'epic',
   'parent',
@@ -477,6 +481,7 @@ export const ticketUpdate = defineOperation({
     type: z.enum(TICKET_TYPES).optional(),
     priority: z.enum(PRIORITIES).optional(),
     points: pointsSchema.nullable().optional(),
+    estimate_minutes: z.number().int().min(1).max(1000000).nullable().optional(),
     labels: z.array(labelSchema).max(50).optional(),
     add_labels: z.array(labelSchema).max(50).default([]),
     remove_labels: z.array(labelSchema).max(50).default([]),
@@ -548,6 +553,7 @@ export const ticketUpdate = defineOperation({
       next.type = input.type;
     }
     set('points', input.points);
+    set('estimate_minutes', input.estimate_minutes);
     set('due', input.due);
     if (tx.isAgent && (input.branch !== undefined || input.pr !== undefined)) {
       agentMayPoint(tx, ticket, input);

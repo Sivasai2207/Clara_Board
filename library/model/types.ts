@@ -113,6 +113,7 @@ export interface Ticket {
   status: Status;
   priority: Priority;
   points?: number;
+  estimate_minutes?: number;
   /** A person's name, or `agent:<name>`. */
   assignee?: string;
   labels: string[];
@@ -432,6 +433,14 @@ export const EVENT_KINDS = [
   'refined',
   'chat_started',
   'chat_ended',
+  'worklog_added',
+  'worklog_edited',
+  'worklog_deleted',
+  'timer_started',
+  'timer_stopped',
+  'timer_discarded',
+  'timer_resumed',
+  'time_settings_changed',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 

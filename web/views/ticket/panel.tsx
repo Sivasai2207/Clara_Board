@@ -191,6 +191,8 @@ function Review({ card }: { card: Card }) {
  * The description: Markdown with task boxes that tick in place, and an editor that keeps its
  * draft in `ui.drafts` with the text it started from, so saving over a newer text is refused.
  */
+import { TicketWorklogs } from '../time/time.js';
+
 function Description({
   front,
   body,
@@ -554,6 +556,7 @@ export function TicketPanel({ id }: { id: string }) {
           live={editable}
           onBody={(next) => setSaved(next === undefined ? undefined : { id, body: next })}
         />
+        <TicketWorklogs id={id} />
         <section class="panel-section" aria-labelledby={`${id}-links`}>
           <h3 class="panel-section-title" id={`${id}-links`}>
             Dependencies

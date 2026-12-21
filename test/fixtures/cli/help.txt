@@ -139,6 +139,18 @@ Git
   github action <mode>         Run a mode of Clara's GitHub Action, as its workflow does
 
 Numbers
+  time report          Read study time
+  worklog list         List work logs
+  worklog add          Log study time
+  worklog edit         Edit work log
+  worklog delete       Delete work log
+  timer status         Read timer
+  timer start          Start timer
+  timer stop           Stop timer
+  timer resume         Resume timer
+  timer finalize       Confirm timer
+  timer discard        Discard timer
+  time settings        Change time tracking settings
   stats                How work flowed: done, cycle time, lead time, velocity
   forecast [query...]  Forecast when work will be done
   retro                How the work went: rework, time in each status, estimates, sprint scope, chats by model

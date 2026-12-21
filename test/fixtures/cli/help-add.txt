@@ -10,6 +10,7 @@ Flags
   -p, --priority <priority>   p0 is the most urgent, p3 the least. Default: the template's priority, or p2.
       --status <status>       Where the ticket starts: backlog or todo.
       --points <n>            An estimate of size.
+      --estimate-minutes <n>  Optional planned human work in whole minutes; not story points.
   -a, --assignee <text>       A person by name, or an agent as agent:<name>.
   -l, --labels <a,b,...>      Labels, such as auth or billing. Separate them with commas.
       --epic <text>           The epic this belongs to.

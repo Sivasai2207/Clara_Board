@@ -327,6 +327,21 @@ export {
   ticketUpdate,
 } from './ops/tickets.js';
 export {
+  TIME_OPERATIONS,
+  timeReport,
+  timerDiscard,
+  timerFinalize,
+  timerResume,
+  timerStart,
+  timerStatus,
+  timerStop,
+  timeSettings,
+  worklogAdd,
+  worklogDelete,
+  worklogEdit,
+  worklogList,
+} from './ops/time.js';
+export {
   ticketAnswer,
   ticketApprove,
   ticketBlock,
@@ -374,4 +389,5 @@ export type {
   StarterTicket,
 } from './templates/project.js';
 export { PROJECT_TEMPLATE_NAMES, PROJECT_TEMPLATES } from './templates/project.js';
+export * from './time/model.js';
 export { FORMAT_VERSION, PACKAGE_NAME, VERSION } from './version.js';

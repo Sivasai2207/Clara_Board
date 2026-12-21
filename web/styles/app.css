@@ -8552,3 +8552,357 @@ a.home-ticket:hover .home-title {
   outline: var(--clara-ring) solid var(--clara-focus);
   outline-offset: 0;
 }
+
+/* Time tracking uses the native board shell, controls, and theme tokens. */
+.time-view {
+  min-width: 0;
+}
+.time-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--clara-space-2, 0.5rem);
+  align-items: center;
+}
+.time-tabs {
+  margin-bottom: var(--clara-space-4, 1rem);
+}
+.time-bar,
+.time-filters,
+.time-kpis {
+  margin-block: var(--clara-space-4, 1rem);
+}
+.time-bar input {
+  width: auto;
+  max-width: 9.375rem;
+}
+.time-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+}
+.time-filters label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--clara-text-2);
+}
+.time-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.time-kpis > div {
+  border: 1px solid var(--clara-border);
+  background: var(--clara-surface);
+  padding: 0.75rem;
+  border-radius: var(--clara-radius-sm);
+  display: grid;
+  gap: 0.3125rem;
+}
+.time-kpis strong {
+  font-size: 1.25rem;
+}
+.time-muted,
+.time-kpis small,
+.time-view small,
+.time-logs small,
+.time-week small {
+  color: var(--clara-text-2);
+  display: block;
+}
+.time-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 0.8fr);
+  border: 1px solid var(--clara-border);
+  border-radius: var(--clara-radius-sm);
+  overflow: hidden;
+}
+.time-cal-head,
+.time-day,
+.time-week-total {
+  padding: 0.5rem;
+  border: 0;
+  border-right: 1px solid var(--clara-border);
+  border-bottom: 1px solid var(--clara-border);
+  color: var(--clara-text);
+  background: var(--clara-surface);
+  text-align: left;
+  min-width: 0;
+}
+.time-cal-head,
+.time-week-total {
+  background: var(--clara-sunken);
+  font-weight: 600;
+}
+.time-day {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-height: 4.75rem;
+  font: inherit;
+  cursor: pointer;
+}
+.time-day.selected {
+  outline: 0.125rem solid var(--clara-ink);
+  outline-offset: -2px;
+}
+.time-day.outside {
+  color: var(--clara-text-2);
+  background: var(--clara-canvas);
+}
+.time-day:hover {
+  background: var(--clara-sunken);
+}
+.time-day strong {
+  font-size: 0.8125rem;
+}
+.time-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.time-week {
+  min-width: 52.5rem;
+}
+.time-week th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--clara-surface);
+  z-index: 1;
+  min-width: 9.375rem;
+}
+.time-logs {
+  min-width: 38.75rem;
+}
+.time-link {
+  color: var(--clara-text);
+  font: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+}
+.time-chart {
+  display: flex;
+  gap: 0.75rem;
+  min-height: 7.5rem;
+  align-items: end;
+  padding: 0.75rem;
+}
+.time-chart > div {
+  height: 6.25rem;
+  min-width: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+}
+.time-chart > div > span {
+  background: var(--clara-chart);
+  display: block;
+  min-height: 0.1875rem;
+}
+.time-view details {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--clara-border);
+}
+.time-view summary {
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  .time-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .time-calendar {
+    grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 0.85fr);
+  }
+  .time-day,
+  .time-cal-head,
+  .time-week-total {
+    padding: 0.25rem 0.125rem;
+    font-size: 0.625rem;
+  }
+  .time-day {
+    min-height: 3.75rem;
+  }
+  .time-day strong {
+    font-size: 0.625rem;
+  }
+  .time-day small {
+    font-size: 0.5625rem;
+  }
+  .header-end > .time-actions {
+    gap: 0.125rem;
+    flex-wrap: nowrap;
+  }
+  .header-end > .time-actions .button {
+    padding-inline: 0.25rem;
+    font-size: 0.625rem;
+  }
+  .time-logs {
+    min-width: 0;
+    display: block;
+  }
+  .time-logs thead {
+    display: none;
+  }
+  .time-logs tbody,
+  .time-logs tr,
+  .time-logs td {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .time-logs tr {
+    border-bottom: 1px solid var(--clara-border);
+    padding: 0.5rem;
+  }
+  .time-logs td {
+    padding: 0.1875rem;
+    border: 0;
+  }
+}
+
+.time-view {
+  gap: var(--clara-space-3);
+}
+.time-view .time-tabs,
+.time-view .time-bar,
+.time-view .time-filters,
+.time-view .time-kpis {
+  margin-block: 0;
+}
+.time-view .report-section {
+  gap: var(--clara-space-2);
+}
+@media (max-width: 600px) {
+  .time-view {
+    padding: var(--clara-space-3);
+    gap: var(--clara-space-3);
+  }
+  .time-filters label {
+    max-width: 6.875rem;
+  }
+  .time-kpis > div {
+    padding: 0.5rem;
+  }
+  .time-kpis strong {
+    font-size: 1rem;
+  }
+  .time-view .time-cal-head,
+  .time-view .time-day,
+  .time-view .time-week-total {
+    padding: 0.25rem 0.125rem;
+  }
+}
+@media (max-width: 600px) {
+  .time-week th:first-child {
+    width: 7.875rem;
+    min-width: 7.875rem;
+    max-width: 7.875rem;
+  }
+  .time-logs td {
+    text-align: left !important;
+  }
+  .time-logs td:nth-child(4) {
+    font-weight: 600;
+  }
+  .time-logs td:last-child {
+    padding-top: 0.375rem;
+  }
+}
+
+.time-day-task {
+  color: var(--clara-text-2);
+  font-size: 0.625rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .time-day-task {
+    font-size: 0.5625rem;
+  }
+}
+
+.time-day-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.panel .time-logs {
+  min-width: 0;
+  display: block;
+}
+.panel .time-logs thead {
+  display: none;
+}
+.panel .time-logs tbody,
+.panel .time-logs tr,
+.panel .time-logs td {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.panel .time-logs td {
+  padding: var(--clara-space-1);
+  border: 0;
+  text-align: left;
+}
+.panel .time-logs tr {
+  border-bottom: 1px solid var(--clara-border);
+  padding: var(--clara-space-2);
+}
+.panel .time-logs td[data-label]::before {
+  content: attr(data-label) ": ";
+  font: var(--clara-text-sm);
+  color: var(--clara-text-2);
+}
+@media (max-width: 600px) {
+  .time-day-title {
+    display: none;
+  }
+  .time-logs td[data-label]::before {
+    content: attr(data-label) ": ";
+    font: var(--clara-text-sm);
+    color: var(--clara-text-2);
+  }
+}
+
+/* Keep the timer, ticket link and stop control visible without widening the phone viewport. */
+@media (max-width: 767px) {
+  .header:has(.time-timer-compact) .header-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .header:has(.time-timer-compact) .header-space {
+    flex: 0;
+  }
+  .header:has(.time-timer-compact) .header-end {
+    gap: var(--clara-space-1);
+  }
+  .time-timer-compact {
+    flex-wrap: nowrap;
+    gap: var(--clara-space-1);
+  }
+  .time-timer-compact .button {
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .time-timer-compact .button:first-child {
+    max-width: 7.5rem;
+    overflow: hidden;
+  }
+  .time-timer-compact .button:first-child span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 767px) {
+  /* A native dialog opened by the header is not the header's icon-only Add button. */
+  .header-end .dialog .button-primary {
+    width: auto;
+    padding-inline: var(--clara-space-3);
+  }
+}
