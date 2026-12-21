@@ -191,7 +191,7 @@ function Counter({ views }: { views: readonly ViewEntry[] }) {
   );
 }
 
-import { HeaderTimer } from '../views/time/time.js';
+import { HeaderTimer } from '../views/time/common.js';
 
 export function Header({ views }: { views: readonly ViewEntry[] }) {
   const clara = useClara();

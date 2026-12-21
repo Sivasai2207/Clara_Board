@@ -7457,6 +7457,27 @@ a.home-ticket:hover .home-title {
 }
 
 /* Every Clara project on this machine (D-166): one card each, the one used last first. */
+.hosted-workspace {
+  min-height: 100vh;
+}
+.workspace-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--clara-space-2);
+  align-items: center;
+}
+.workspace-controls .projects-quiet {
+  margin-right: auto;
+}
+.hosted-workspace .projects-mark {
+  flex: none;
+}
+.hosted-workspace .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--clara-space-4);
+}
+
 .projects {
   display: flex;
   flex-direction: column;
@@ -8553,63 +8574,83 @@ a.home-ticket:hover .home-title {
   outline-offset: 0;
 }
 
-/* Time tracking uses the native board shell, controls, and theme tokens. */
+/* Time tracking extends the native Insights layout and report primitives. */
 .time-view {
   min-width: 0;
+  gap: var(--clara-space-4);
 }
-.time-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--clara-space-2, 0.5rem);
-  align-items: center;
-}
-.time-tabs {
-  margin-bottom: var(--clara-space-4, 1rem);
-}
-.time-bar,
-.time-filters,
-.time-kpis {
-  margin-block: var(--clara-space-4, 1rem);
-}
-.time-bar input {
-  width: auto;
-  max-width: 9.375rem;
-}
+.time-actions,
 .time-filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--clara-space-2);
+  align-items: center;
+}
+.time-tabs {
+  border-bottom: 1px solid var(--clara-border);
+  padding-bottom: var(--clara-space-2);
+}
+.time-bar {
+  justify-content: space-between;
+}
+.time-period {
+  min-width: 0;
+}
+.time-bar input {
+  width: auto;
+  max-width: 100%;
+}
+.time-primary {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.time-selection {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.time-filters {
   align-items: end;
 }
 .time-filters label {
   display: grid;
-  gap: 0.25rem;
-  font-size: 0.75rem;
+  min-width: 0;
+  max-width: 12rem;
+  gap: var(--clara-space-1);
+  font: var(--clara-text-sm);
   color: var(--clara-text-2);
 }
+.time-filters select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
 .time-kpis {
-  display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.5rem;
+  gap: var(--clara-space-4);
 }
 .time-kpis > div {
-  border: 1px solid var(--clara-border);
-  background: var(--clara-surface);
-  padding: 0.75rem;
-  border-radius: var(--clara-radius-sm);
-  display: grid;
-  gap: 0.3125rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .time-kpis strong {
-  font-size: 1.25rem;
+  font-weight: 600;
 }
 .time-muted,
-.time-kpis small,
 .time-view small,
 .time-logs small,
 .time-week small {
   color: var(--clara-text-2);
   display: block;
+  font: var(--clara-text-sm);
+}
+.time-view .report-section {
+  gap: var(--clara-space-2);
+}
+.time-empty {
+  padding-block: var(--clara-space-2);
+}
+.time-day-heading {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 .time-calendar {
   display: grid;
@@ -8621,7 +8662,7 @@ a.home-ticket:hover .home-title {
 .time-cal-head,
 .time-day,
 .time-week-total {
-  padding: 0.5rem;
+  padding: var(--clara-space-2);
   border: 0;
   border-right: 1px solid var(--clara-border);
   border-bottom: 1px solid var(--clara-border);
@@ -8638,13 +8679,14 @@ a.home-ticket:hover .home-title {
 .time-day {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: var(--clara-space-1);
   min-height: 4.75rem;
   font: inherit;
   cursor: pointer;
 }
-.time-day.selected {
-  outline: 0.125rem solid var(--clara-ink);
+.time-day.selected,
+.time-day:focus-visible {
+  outline: var(--clara-ring) solid var(--clara-focus);
   outline-offset: -2px;
 }
 .time-day.outside {
@@ -8657,6 +8699,10 @@ a.home-ticket:hover .home-title {
 .time-day strong {
   font-size: 0.8125rem;
 }
+.time-calendar-scroll {
+  overscroll-behavior-inline: contain;
+}
+
 .time-scroll {
   width: 100%;
   max-width: 100%;
@@ -8671,6 +8717,12 @@ a.home-ticket:hover .home-title {
   background: var(--clara-surface);
   z-index: 1;
   min-width: 9.375rem;
+  max-width: 14rem;
+  overflow-wrap: anywhere;
+}
+.time-week .button[aria-pressed="true"] {
+  outline: var(--clara-ring) solid var(--clara-focus);
+  outline-offset: -2px;
 }
 .time-logs {
   min-width: 38.75rem;
@@ -8686,10 +8738,11 @@ a.home-ticket:hover .home-title {
 }
 .time-chart {
   display: flex;
-  gap: 0.75rem;
+  gap: var(--clara-space-3);
   min-height: 7.5rem;
   align-items: end;
-  padding: 0.75rem;
+  padding: var(--clara-space-3);
+  overflow-x: auto;
 }
 .time-chart > div {
   height: 6.25rem;
@@ -8704,41 +8757,36 @@ a.home-ticket:hover .home-title {
   min-height: 0.1875rem;
 }
 .time-view details {
-  padding: 0.75rem;
+  padding: var(--clara-space-3);
   border-bottom: 1px solid var(--clara-border);
 }
 .time-view summary {
   cursor: pointer;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
+  .time-view {
+    padding: var(--clara-space-3);
+    gap: var(--clara-space-3);
+  }
   .time-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .time-primary {
+    margin: 0;
+    width: 100%;
+  }
+  .time-filters label {
+    max-width: 100%;
+  }
   .time-calendar {
-    grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 0.85fr);
+    min-width: 39rem;
   }
-  .time-day,
-  .time-cal-head,
-  .time-week-total {
-    padding: 0.25rem 0.125rem;
-    font-size: 0.625rem;
-  }
-  .time-day {
-    min-height: 3.75rem;
-  }
-  .time-day strong {
-    font-size: 0.625rem;
-  }
-  .time-day small {
-    font-size: 0.5625rem;
-  }
-  .header-end > .time-actions {
-    gap: 0.125rem;
-    flex-wrap: nowrap;
-  }
-  .header-end > .time-actions .button {
-    padding-inline: 0.25rem;
-    font-size: 0.625rem;
+}
+@media (max-width: 600px) {
+  .time-week th:first-child {
+    width: 7.875rem;
+    min-width: 7.875rem;
+    max-width: 7.875rem;
   }
   .time-logs {
     min-width: 0;
@@ -8755,60 +8803,18 @@ a.home-ticket:hover .home-title {
   }
   .time-logs tr {
     border-bottom: 1px solid var(--clara-border);
-    padding: 0.5rem;
+    padding: var(--clara-space-2);
   }
   .time-logs td {
-    padding: 0.1875rem;
+    padding: var(--clara-space-1);
     border: 0;
-  }
-}
-
-.time-view {
-  gap: var(--clara-space-3);
-}
-.time-view .time-tabs,
-.time-view .time-bar,
-.time-view .time-filters,
-.time-view .time-kpis {
-  margin-block: 0;
-}
-.time-view .report-section {
-  gap: var(--clara-space-2);
-}
-@media (max-width: 600px) {
-  .time-view {
-    padding: var(--clara-space-3);
-    gap: var(--clara-space-3);
-  }
-  .time-filters label {
-    max-width: 6.875rem;
-  }
-  .time-kpis > div {
-    padding: 0.5rem;
-  }
-  .time-kpis strong {
-    font-size: 1rem;
-  }
-  .time-view .time-cal-head,
-  .time-view .time-day,
-  .time-view .time-week-total {
-    padding: 0.25rem 0.125rem;
-  }
-}
-@media (max-width: 600px) {
-  .time-week th:first-child {
-    width: 7.875rem;
-    min-width: 7.875rem;
-    max-width: 7.875rem;
-  }
-  .time-logs td {
     text-align: left !important;
   }
   .time-logs td:nth-child(4) {
     font-weight: 600;
   }
   .time-logs td:last-child {
-    padding-top: 0.375rem;
+    padding-top: var(--clara-space-2);
   }
 }
 
@@ -8819,7 +8825,7 @@ a.home-ticket:hover .home-title {
 }
 @media (max-width: 600px) {
   .time-day-task {
-    font-size: 0.5625rem;
+    font-size: 0.625rem;
   }
 }
 
@@ -8858,9 +8864,6 @@ a.home-ticket:hover .home-title {
   color: var(--clara-text-2);
 }
 @media (max-width: 600px) {
-  .time-day-title {
-    display: none;
-  }
   .time-logs td[data-label]::before {
     content: attr(data-label) ": ";
     font: var(--clara-text-sm);

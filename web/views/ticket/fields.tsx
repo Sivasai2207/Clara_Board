@@ -15,7 +15,7 @@ import { CloseIcon, PriorityIcon, StatusIcon } from '../../icons.js';
 import { actorName, isAgent, priorityLabel, shortDate, statusLabel } from '../../lib/format.js';
 import { openPicker, type PickerKind, takeWhy, updateTicket } from '../../state/actions.js';
 import { type Clara, canChange, useClara } from '../../state/context.js';
-import { TicketTimeValues } from '../time/time.js';
+import { TicketTimeValues } from '../time/common.js';
 import { InlineInput, InlineSelect } from './inline.js';
 import type { Front } from './panel.js';
 

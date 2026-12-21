@@ -191,7 +191,7 @@ function Review({ card }: { card: Card }) {
  * The description: Markdown with task boxes that tick in place, and an editor that keeps its
  * draft in `ui.drafts` with the text it started from, so saving over a newer text is refused.
  */
-import { TicketWorklogs } from '../time/time.js';
+import { TicketWorklogs } from '../time/common.js';
 
 function Description({
   front,

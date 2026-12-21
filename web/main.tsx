@@ -28,7 +28,7 @@ function storage(): Storage | undefined {
 }
 
 /** The board `clara serve` follows, through the server this page came from. */
-function servedStore(kept: Storage | undefined): Store {
+function servedStore(kept: Storage | undefined, project?: string): Store {
   const key = takeKey(location, (url) => history.replaceState(null, '', url), kept);
   // A new link pasted into this tab, after the server started again with a new key, changes
   // only what follows `#`, and a browser does not load a page again for that. Loading it again
@@ -36,7 +36,9 @@ function servedStore(kept: Storage | undefined): Store {
   window.addEventListener('hashchange', () => {
     if (location.hash.startsWith('#key=')) location.reload();
   });
-  return createStore(httpClient({ base: new URL('./', location.href).href, key }));
+  return createStore(
+    httpClient({ base: new URL('./', location.href).href, key, ...(project ? { project } : {}) }),
+  );
 }
 
 /**
@@ -56,32 +58,80 @@ async function snapshotStore(text: string): Promise<Store> {
   });
 }
 
-const kept = storage();
-const data = document.getElementById(SNAPSHOT_ELEMENT);
-const store = data === null ? servedStore(kept) : await snapshotStore(data.textContent ?? '');
-const clara: Clara = { store, router: windowRouter(), ui: createUi(readTheme(kept)) };
-clara.store.start();
-
-// Browser notifications, once a person turned them on in Settings (D14): the code that shows
-// them is fetched only then. A snapshot has no live events to notify of.
-try {
-  if (data === null && 'Notification' in window && kept?.getItem('clara.notifications') === 'on') {
-    void import('./lib/alerts.js').then((alerts) => alerts.follow(clara));
+async function boot() {
+  const kept = storage();
+  const data = document.getElementById(SNAPSHOT_ELEMENT);
+  const mount = document.getElementById('clara');
+  let project: string | undefined;
+  let hasKey = false;
+  try {
+    hasKey = !!kept?.getItem('clara.key');
+  } catch {}
+  if (data === null && mount && !location.hash.startsWith('#key=') && !hasKey) {
+    try {
+      // Probe only the lightweight, explicit hosted mode endpoint. Legacy and local boards
+      // have no such endpoint and continue through the original store.
+      const r = await fetch('/api/workspace', { cache: 'no-store' });
+      if (r.headers.get('x-clara-workspace') === '1') {
+        const response =
+          (await r.json()) as import('./views/projects/hosted-workspace.js').WorkspaceResponse;
+        const selected = new URLSearchParams(location.search).get('project');
+        if (response.ok && selected && response.value.projects.some((p) => p.slug === selected))
+          project = selected;
+        else {
+          const { HostedWorkspace } = await import('./views/projects/hosted-workspace.js');
+          render(<HostedWorkspace initial={response} />, mount);
+          return;
+        }
+      }
+    } catch {
+      if (
+        location.hostname.endsWith('.vercel.app') ||
+        new URLSearchParams(location.search).has('project')
+      ) {
+        const { HostedWorkspace } = await import('./views/projects/hosted-workspace.js');
+        render(
+          <HostedWorkspace
+            initial={{
+              ok: false,
+              error: {
+                code: 'OFFLINE',
+                message: 'The hosted workspace is not answering.',
+                hint: 'Check your connection, or inspect the hosting function logs and retry.',
+              },
+            }}
+          />,
+          mount,
+        );
+        return;
+      }
+      /* Legacy/local connection screen remains responsible for offline retry. */
+    }
   }
-} catch {
-  // Storage refused to be read: they stay off until turned on again.
+  const store =
+    data === null ? servedStore(kept, project) : await snapshotStore(data.textContent ?? '');
+  const clara: Clara = { store, router: windowRouter(), ui: createUi(readTheme(kept)) };
+  clara.store.start();
+  try {
+    if (
+      data === null &&
+      'Notification' in window &&
+      kept?.getItem('clara.notifications') === 'on'
+    ) {
+      void import('./lib/alerts.js').then((alerts) => alerts.follow(clara));
+    }
+  } catch {}
+  if (mount !== null) {
+    render(
+      <App
+        clara={clara}
+        views={data === null ? BUILT_VIEWS : SNAPSHOT_VIEWS}
+        panel={TicketPanel}
+        {...(kept === undefined ? {} : { storage: kept })}
+        root={document.documentElement}
+      />,
+      mount,
+    );
+  }
 }
-
-const mount = document.getElementById('clara');
-if (mount !== null) {
-  render(
-    <App
-      clara={clara}
-      views={data === null ? BUILT_VIEWS : SNAPSHOT_VIEWS}
-      panel={TicketPanel}
-      {...(kept === undefined ? {} : { storage: kept })}
-      root={document.documentElement}
-    />,
-    mount,
-  );
-}
+await boot();
