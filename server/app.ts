@@ -64,7 +64,13 @@ export interface AppOptions {
    * On the hosted board, the repository it lives in and whether the caller is signed in, so
    * the page can offer to sign in or out (D-138).
    */
-  account?(caller: Caller): { repo: string; signedIn: boolean; canChange?: false };
+  account?(caller: Caller): {
+    repo: string;
+    signedIn: boolean;
+    canChange?: false;
+    hostedWorkspace?: boolean;
+    archived?: boolean;
+  };
   /**
    * Approves a ticket in place of the plain operation, landing the work in the checkout as
    * `clara approve` does (D-115). `clara serve` gives one; an app without a checkout, as the
@@ -264,6 +270,13 @@ export function createApp(options: AppOptions): Hono {
         return refuse(c, 'BAD_JSON');
       }
       const caller = await options.caller(c.req.raw);
+      const account = options.account?.(caller);
+      if (account?.hostedWorkspace && account.canChange === false && !operation.readOnly)
+        throw fail(
+          'NO_ACCESS',
+          'This project is read-only.',
+          'Restore the project or sign in with write access.',
+        );
       const result =
         operation.name === 'ticket.approve' && options.approve !== undefined
           ? await options.approve(caller, input)

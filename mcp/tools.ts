@@ -48,6 +48,7 @@ import {
   ticketNext,
   ticketUpdate,
 } from '../library/ops/tickets.js';
+import { timeReport } from '../library/ops/time.js';
 import {
   ticketApprove,
   ticketBlock,
@@ -147,9 +148,20 @@ const project: ToolSpec = {
   title: 'Start here',
   description:
     'Start here. The project in short: what it is for, how much work is in each status, the active sprint, the work you hold, and how many tickets are ready for you.',
-  operations: [projectShow, ideaGet, ticketList, ticketNext],
-  input: { type: 'object', properties: {}, additionalProperties: false },
-  async run(call) {
+  operations: [projectShow, ideaGet, ticketList, ticketNext, timeReport],
+  input: {
+    type: 'object',
+    properties: {
+      time: {
+        type: 'boolean',
+        description: 'Read human-confirmed study-time records instead of the project summary.',
+      },
+    },
+    additionalProperties: false,
+  },
+  own: ['time'],
+  async run(call, args) {
+    if (args.time === true) return fence('json', JSON.stringify(await call(timeReport, {})));
     const board = await call(projectShow, {});
     const idea = await call(ideaGet, {});
     const mine = await call(ticketList, {

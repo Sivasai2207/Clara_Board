@@ -4,6 +4,7 @@
  * and what to do (docs/DESIGN.md, "Words").
  */
 import type { ComponentChildren } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 import { AlertIcon, InfoIcon, LockIcon } from '../icons.js';
 import { utcStamp } from '../lib/format.js';
 import { useClara } from '../state/context.js';
@@ -104,6 +105,62 @@ export function Waiting() {
   );
 }
 
+function OtherTimers() {
+  const [other, setOther] = useState<
+    { slug: string; name: string; ticket: string; stopped: boolean }[]
+  >([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const refresh = () =>
+      void fetch('/api/workspace/timers', { cache: 'no-store' })
+        .then(async (r) => {
+          if (!r.ok) throw Error();
+          const body = (await r.json()) as { value: typeof other };
+          if (live) {
+            setOther(
+              body.value.filter(
+                (t) => t.slug !== new URLSearchParams(location.search).get('project'),
+              ),
+            );
+            setFailed(false);
+          }
+        })
+        .catch(() => {
+          if (live) setFailed(true);
+        });
+    refresh();
+    const visible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      live = false;
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, []);
+  return (
+    <>
+      {other.map((t) => (
+        <p class="banner" key={t.slug}>
+          <InfoIcon size={14} />
+          <span>
+            {t.stopped ? 'Pending timer review' : 'Running timer'} in {t.name} · {t.ticket}.{' '}
+            <a class="banner-action" href={'/?project=' + encodeURIComponent(t.slug) + '#/time'}>
+              Open project
+            </a>
+          </span>
+        </p>
+      ))}
+      {failed && (
+        <p class="banner" role="status">
+          Other project timers could not be checked. <a href="/#/projects">Open workspace</a>
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Over a board that is shown but may be behind, or missing files. */
 export function Banners() {
   const { store } = useClara();
@@ -125,6 +182,13 @@ export function Banners() {
   }
   return (
     <div class="banners">
+      {account?.hostedWorkspace && <OtherTimers />}
+      {account?.archived && (
+        <p class="banner" role="note">
+          <InfoIcon size={14} /> Archived project · read-only.{' '}
+          <a href="/#/projects">Restore from workspace</a>
+        </p>
+      )}
       {snapshot === undefined ? null : (
         // In UTC, so every reader of the same snapshot reads the same moment.
         <p class="banner banner-snapshot" role="note">
@@ -141,9 +205,14 @@ export function Banners() {
           <InfoIcon size={14} />
           {account.signedIn ? (
             <span>
+              {account.hostedWorkspace && (
+                <>
+                  {store.board.value?.config.name} ({store.board.value?.config.key}) ·{' '}
+                </>
+              )}
               Signed in with GitHub as {store.me.value}
               {account.repo === undefined ? null : <>, on {account.repo}</>}.{' '}
-              {account.canChange === false ? (
+              {account.canChange === false && !account.archived ? (
                 <>
                   GitHub gives this account read access only, so nothing here can be changed. Ask
                   someone who looks after the repository for write access, then sign in again.{' '}

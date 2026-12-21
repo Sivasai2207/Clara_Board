@@ -35,6 +35,7 @@ import {
 } from './tools.js';
 
 export interface ClaraServerOptions {
+  readOnly?: boolean;
   /** The board, for one tool call. It throws NO_BOARD while there is none. */
   session(): Session;
   /** `CLARA_ACTOR` as the server was started. It names the agent when it names an agent. */
@@ -299,6 +300,12 @@ export function createServer(options: ClaraServerOptions): McpServer {
           const session = options.session();
           const warnings: string[] = [];
           const call: Call = async (operation, given) => {
+            if (options.readOnly && !operation.readOnly)
+              throw fail(
+                'NO_ACCESS',
+                'This project is read-only.',
+                'Restore it or obtain write access.',
+              );
             const result = await execute(operation, session, actor, given);
             for (const warning of result.warnings) {
               if (!warnings.includes(warning)) warnings.push(warning);

@@ -21,6 +21,8 @@ const WORKFLOWS = fs
   .filter((name) => /\.ya?ml$/.test(name))
   .sort();
 const workflow = (name: string) => read(join('.github', 'workflows', name));
+const archivedWorkflow = (name: string) =>
+  read(join('docs', 'upstream-workflow-examples', name + '.txt'));
 
 /** Every file under `dir`, as paths relative to the repository. */
 function walk(dir: string): string[] {
@@ -149,16 +151,23 @@ describe('the lockfile (D15)', () => {
 });
 
 describe('the workflows (D15)', () => {
-  it('exist, so the checks below read something', () => {
-    expect(WORKFLOWS).toEqual(
-      expect.arrayContaining([
-        'canary.yml',
-        'ci.yml',
-        'codeql.yml',
-        'dependency-review.yml',
-        'release.yml',
-      ]),
-    );
+  it('enables only the read-only personal CI; does not install upstream publish workflows', () => {
+    expect(WORKFLOWS).toEqual(['ci.yml']);
+    for (const name of [
+      'canary.yml',
+      'release.yml',
+      'pages.yml',
+      'clara.yml',
+      'codeql.yml',
+      'dependency-review.yml',
+      'pr-title.yml',
+    ])
+      expect(archivedWorkflow(name)).toContain('name:');
+    const ci = workflow('ci.yml');
+    expect(ci).toMatch(/contents: read/);
+    expect(ci).not.toMatch(/npm publish|git push|vercel deploy|pull_request_target|secrets\./);
+    expect(ci).toMatch(/test "\$SOURCE" = development/);
+    expect(ci).toContain('npm test');
   });
 
   it('pin every action to a full commit hash, named by its version', () => {
@@ -252,9 +261,9 @@ describe('the workflows (D15)', () => {
   });
 });
 
-describe('releasing Clara (D15)', () => {
-  const release = workflow('release.yml');
-  const canary = workflow('canary.yml');
+describe('inert upstream release examples (D15)', () => {
+  const release = archivedWorkflow('release.yml');
+  const canary = archivedWorkflow('canary.yml');
 
   it('starts on a push to main or by a person, never from a pull request or another workflow', () => {
     // A release is a person's decision: merging the release pull request, which is a push to

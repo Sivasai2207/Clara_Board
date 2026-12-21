@@ -467,7 +467,8 @@ A name in `on` is one of these:
   `sprint_closed`, `release_created`, `release_shipped`, `config_changed`, `agent_saved`,
   `view_saved`, `view_deleted`, `doc_saved`, `doc_deleted`, `knowledge_proposed`, `knowledge_accepted`,
   `knowledge_rejected`, `plan_applied`, `imported`, `renumbered`, `repaired`, `migrated`,
-  `synced`, `run_started`, `run_finished`, `attached`, `undone`, `refined`, `chat_started` or `chat_ended`;
+  `synced`, `run_started`, `run_finished`, `attached`, `undone`, `refined`, `chat_started`, `chat_ended`, `worklog_added`, `worklog_edited`, `worklog_deleted`,
+  `timer_started`, `timer_stopped`, `timer_resumed`, `timer_discarded` or `time_settings_changed`;
 - a status, for a ticket that moves into it however it got there: `backlog`, `todo`,
   `in_progress`, `blocked`, `in_review` or `done`;
 - `run_failed`, for a run that failed, crashed or stopped at a limit;
@@ -655,6 +656,7 @@ In the order Clara writes them:
 | `status` | `backlog`, `todo`, `in_progress`, `blocked`, `in_review` or `done` | `backlog` | |
 | `priority` | `p0`, `p1`, `p2` or `p3` | `p2` | `p0` is the most urgent. |
 | `points` | number, 0 to 1000 | none | The estimate. Fractions are allowed. |
+| `estimate_minutes` | integer, 1–1000000 | none | Optional human effort estimate in minutes, independent of story points. |
 | `assignee` | assignee | none | Who holds the ticket. |
 | `labels` | list of labels | `[]` | Repeats are dropped when read. |
 | `epic` | ticket id | none | The epic this ticket belongs to. |
@@ -1192,6 +1194,15 @@ The events Clara writes, with the operation that writes each one and its `data`.
 | `run_finished` | the conductor (`run.finish`) | yes | `run`, `agent`, `outcome` (a work run: `review` or `blocked`; a review run: `approved`, `changes` or `commented`; either: `failed`, `limit`, `stopped` or `crashed`), `duration_s`, `cost_usd` (what the agent reported spending, `0` when it reports nothing), `attempts`; `reason`, with secrets hidden, when the run ended another way than its purpose meant: a work run not handed in, a review run without a verdict |
 | `chat_started` | `clara start`, through `session.begin`, as the chat's actor | yes | `chat`: the chat's id; `model`, `effort` and `branch` when known; `resumes: true` when the chat carries on the ticket's last one |
 | `chat_ended` | `clara start`, through `session.end`, when Claude Code exits | yes | `chat`, `duration_s` (how long it was open), `calls` (how many of Clara's tools it called); `model` and `effort` when known |
+| `worklog_added` | `worklog.add` or `timer.finalize` | yes | `log`, `request_id` |
+| `worklog_edited` | `worklog.edit` | yes | `log`, `request_id` |
+| `worklog_deleted` | `worklog.delete` | yes | `log_id`, `request_id` |
+| `timer_started` | `timer.start` | yes | `timer`, `request_id` |
+| `timer_stopped` | `timer.stop` | yes | `timer`, `request_id` |
+| `timer_resumed` | `timer.resume` | yes | `timer`, `request_id` |
+| `timer_discarded` | `timer.discard` | yes | `request_id` |
+| `time_settings_changed` | `time.settings` | no | `timezone`, `target`, `request_id` |
+
 | `undone` | `activity.undo` | no | `events`: the cancelled ids, `op`: the operation undone; `tickets`, sorted, when the cancelled events named any |
 | `synced` | `sync.apply`, as Clara (`system`) | yes | what git said about the ticket that no earlier `synced` event recorded, each key when it has any: `commits`, the commits whose message names the ticket, newest first, at most 200, each `{sha, subject, at, author}` (the first line of its message, cut at 200 characters, and its author's name as git has it); `branches`, the names of the branches whose name holds its id, without a remote's name; `landed`, the commits on the base branch whose message closes it (D-129) |
 

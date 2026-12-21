@@ -125,6 +125,13 @@ function Project() {
     </>
   );
   // From `clara serve`, the project's name leads to every project on this machine (D-166).
+  if (store.account.value?.hostedWorkspace)
+    return (
+      <a class="project project-link" href="/#/projects" title="Switch or manage projects">
+        {inner}
+        <span class="visually-hidden">, all projects</span>
+      </a>
+    );
   if (!store.machine.value) return <div class="project">{inner}</div>;
   const here = router.route.value.view === 'projects';
   return (

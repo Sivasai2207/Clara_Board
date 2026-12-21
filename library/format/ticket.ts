@@ -30,6 +30,7 @@ export function parseTicket(text: string): Ticket {
     body,
   };
   if (front.points !== undefined) ticket.points = front.points;
+  if (front.estimate_minutes !== undefined) ticket.estimate_minutes = front.estimate_minutes;
   if (front.assignee !== undefined) ticket.assignee = front.assignee;
   if (front.epic !== undefined) ticket.epic = front.epic;
   if (front.parent !== undefined) ticket.parent = front.parent;

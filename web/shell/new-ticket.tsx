@@ -2,7 +2,9 @@
  * Adding a ticket (`c`). The few fields a ticket starts with; everything else is set later
  * from the ticket itself. A refusal stays in the form beside what was typed.
  */
+
 import { useEffect, useState } from 'preact/hooks';
+import { duration } from '../../library/time/model.js';
 import { Dialog } from '../components/dialog.js';
 import { Button, Field } from '../components/ui.js';
 import { PRIORITIES, priorityLabel, statusLabel } from '../lib/format.js';
@@ -29,6 +31,8 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
   const [type, setType] = useState<(typeof TYPES)[number]>('task');
   const [priority, setPriority] = useState('p2');
   const [status, setStatus] = useState<'todo' | 'backlog'>(start.status ?? 'todo');
+  const [epic, setEpic] = useState('');
+  const [estimate, setEstimate] = useState('');
   const [description, setDescription] = useState('');
   const [criteria, setCriteria] = useState('');
   const [error, setError] = useState<{ message: string; hint: string } | undefined>();
@@ -54,6 +58,11 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
       setError({ message: 'A ticket needs a title.', hint: 'Say what is to be done in a line.' });
       return;
     }
+    const min = duration(estimate);
+    if (estimate.trim() && (!min || !Number.isInteger(min) || min < 1 || min > 1000000)) {
+      setError({ message: 'Invalid time estimate.', hint: 'Use 2h 30m or minutes.' });
+      return;
+    }
     setBusy(true);
     const answer = await store.act<{ ticket: { id: string } }>(
       'ticket.create',
@@ -63,6 +72,8 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
         priority,
         status,
         description,
+        ...(estimate.trim() ? { estimate_minutes: min } : {}),
+        ...(type !== 'epic' && epic ? { epic } : {}),
         criteria: typedCriteria(criteria),
         ...(start.sprint === undefined ? {} : { sprint: start.sprint }),
         ...(template === undefined ? {} : { template }),
@@ -76,6 +87,7 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
     }
     const id = answer.value.ticket.id;
     onDone();
+    router.openTicket(id);
     store.notify({
       tone: 'info',
       message: `Added ${id}.`,
@@ -161,6 +173,33 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
           </select>
         </Field>
       </div>
+      {type !== 'epic' && (
+        <Field id="new-epic" label="Epic">
+          <select
+            id="new-epic"
+            class="select"
+            value={epic}
+            onChange={(e) => setEpic(e.currentTarget.value)}
+          >
+            <option value="">None</option>
+            {store.board.value?.tickets
+              .filter((t) => t.type === 'epic')
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.id} · {t.title}
+                </option>
+              ))}
+          </select>
+        </Field>
+      )}
+      <Field id="new-estimate" label="Time estimate" hint="Optional, e.g. 2h 30m">
+        <input
+          id="new-estimate"
+          class="input"
+          value={estimate}
+          onInput={(e) => setEstimate(e.currentTarget.value)}
+        />
+      </Field>
       <Field id="new-description" label="Description" hint="Markdown. Optional.">
         <textarea
           id="new-description"

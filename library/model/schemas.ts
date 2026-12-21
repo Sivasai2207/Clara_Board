@@ -188,6 +188,7 @@ const ticketShape = {
   status: z.enum(STATUSES).default('backlog'),
   priority: z.enum(PRIORITIES).default('p2'),
   points: pointsSchema.optional(),
+  estimate_minutes: z.number().int().min(1).max(1000000).optional(),
   assignee: assigneeSchema.optional(),
   labels: z.array(labelSchema).default([]),
   epic: ticketIdSchema.optional(),

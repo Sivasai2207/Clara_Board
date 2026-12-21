@@ -10,9 +10,11 @@ Start here. The project in short: what it is for, how much work is in each statu
 
 Reads only: annotated `readOnlyHint`.
 
-It takes nothing but `actor`.
+| Field | Takes | Needed | What it is |
+| --- | --- | --- | --- |
+| `time` | true or false |  | Read human-confirmed study-time records instead of the project summary. |
 
-Runs `project.show`, `idea.get`, `ticket.list`, `ticket.next`.
+Runs `project.show`, `idea.get`, `ticket.list`, `ticket.next`, `time.report`.
 
 ## clara_next
 
@@ -78,6 +80,7 @@ Changes the board; deletes nothing.
 | `priority` | one of `p0`, `p1`, `p2`, `p3` |  | p0 is the most urgent, p3 the least. Default: the template's priority, or p2. |
 | `status` | one of `backlog`, `todo` |  | Where the ticket starts: backlog or todo. |
 | `points` | number from 0 to 1000 |  | An estimate of size. |
+| `estimate_minutes` | whole number from 1 to 1000000 |  | Optional planned human work in whole minutes; not story points. |
 | `assignee` | string |  | A person by name, or an agent as agent:&lt;name>. |
 | `labels` | list of strings; up to 50 |  | Labels, such as auth or billing. |
 | `epic` | string, up to 40 characters |  | The epic this belongs to. |
@@ -107,6 +110,7 @@ Changes the board and writes over the value of each field it is given: annotated
 | `type` | one of `epic`, `story`, `task`, `bug`, `chore`, `spike` |  | epic, story, task, bug, chore or spike. |
 | `priority` | one of `p0`, `p1`, `p2`, `p3` |  | p0 is the most urgent, p3 the least. |
 | `points` | number from 0 to 1000, or `null` |  | An estimate of size. |
+| `estimate_minutes` | whole number from 1 to 1000000, or `null` |  | Optional planned human work in whole minutes; not story points. |
 | `labels` | list of strings; up to 50 |  | Replace every label with these. |
 | `add_labels` | list of strings; up to 50 |  | Labels to add. |
 | `remove_labels` | list of strings; up to 50 |  | Labels to remove. |

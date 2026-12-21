@@ -52,6 +52,25 @@ export function hostedHandler(
     if (app === undefined && refusal === undefined) make();
     if (app !== undefined) return app.fetch(request);
     const { message, hint } = refusal as { message: string; hint: string };
+    if (new URL(request.url).pathname === '/api/workspace')
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: {
+            code: 'UNCONFIGURED',
+            message: 'Clara hosting is not configured.',
+            hint: 'Check required Vercel environment variables and function logs.',
+          },
+        }),
+        {
+          status: 503,
+          headers: {
+            'content-type': 'application/json',
+            'cache-control': 'no-store',
+            'x-clara-workspace': '1',
+          },
+        },
+      );
     return new Response(`This board is not set up yet.\n${message}\n${hint}\n`, {
       status: 500,
       headers: {
