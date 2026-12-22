@@ -189,7 +189,7 @@ export function People() {
     <>
       <Heading
         title="People"
-        description="Add GitHub users and manage organization roles and project access."
+        description="Add GitHub users and manage organization roles. To edit or remove a project grant, open the project’s People screen or select Manage beside the user."
         actions={
           <>
             <Button kind="secondary" onClick={showLink}>

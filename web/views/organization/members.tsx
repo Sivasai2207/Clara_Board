@@ -85,6 +85,7 @@ export function Members({
       setBusy(false);
     }
   };
+  const place = workspace ? 'workspace' : 'project';
   const rows =
     r.data?.members.filter((m) =>
       [m.name, m.login, m.role, m.access].join(' ').toLowerCase().includes(search.toLowerCase()),
@@ -115,66 +116,108 @@ export function Members({
             <h2>{workspace ? 'Workspace access' : 'Project roster'}</h2>
             <Search value={search} onChange={setSearch} label="Search members" />
           </div>
+          {r.data.canGrant && (
+            <p class="org-muted">
+              Use the actions beside each direct member to edit their role or remove access.
+              Inherited access is managed where it was granted.
+            </p>
+          )}
           <Table
             heads={['Person', 'Role', 'Access source', 'Status', 'Actions']}
-            rows={rows.map((m) => [
-              <Person name={m.name} login={m.login} />,
-              <Badge>{m.role}</Badge>,
-              m.access === 'INHERITED' ? 'Inherited' : 'Direct',
-              <Badge>{m.status}</Badge>,
-              r.data?.canGrant &&
-              m.access === 'DIRECT' &&
-              ['MEMBER', 'MANAGER'].includes(m.role) ? (
-                <div class="org-actions">
-                  {r.data?.canGrantManager && (
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        setSpec({
-                          title: 'Change access role',
-                          description: `Change ${m.name}'s direct membership.`,
-                          fields: [
-                            {
-                              id: 'role',
-                              label: 'Role',
-                              initial: m.role,
-                              options: [
-                                { value: 'MEMBER', label: 'Member' },
-                                { value: 'MANAGER', label: 'Manager' },
-                              ],
-                            },
-                          ],
-                          submit: mutation(base + '/members/' + encode(m.id), 'PUT', (v) => ({
-                            role: v.role,
-                          })),
-                        })
-                      }
-                    >
-                      Change role
-                    </Button>
+            rows={rows.map((m) => {
+              const global = m.role === 'OWNER' || m.role === 'ADMIN';
+              const source = global
+                ? 'From organization role'
+                : m.access === 'DIRECT'
+                  ? m.inherited
+                    ? 'Direct + inherited'
+                    : 'Direct'
+                  : workspace
+                    ? 'From project access'
+                    : 'From workspace role';
+              const editRole = r.data?.canGrantManager && m.canEditDirectRole && m.directRole;
+              const memberUrl = base + '/members/' + encode(m.id);
+              return [
+                <Person name={m.name} login={m.login} />,
+                <div>
+                  <Badge>{m.role}</Badge>
+                  {!global && m.directRole && m.directRole !== m.role && (
+                    <p class="org-muted">Direct role: {m.directRole}</p>
                   )}
-                  <Button
-                    size="sm"
-                    kind="danger"
-                    onClick={() =>
-                      setSpec({
-                        title: 'Remove direct access',
-                        description: `Remove ${m.name}'s direct membership? Existing assignments, history and logged time remain. Inherited access or separate project grants can still apply.`,
-                        fields: [],
-                        danger: true,
-                        label: 'Remove access',
-                        submit: mutation(base + '/members/' + encode(m.id), 'DELETE', () => ({})),
-                      })
-                    }
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ) : (
-                <span class="org-muted">—</span>
-              ),
-            ])}
-            empty={search ? 'No matching members' : 'No direct memberships'}
+                </div>,
+                source,
+                <Badge>{m.status}</Badge>,
+                editRole || m.canRemoveDirectAccess ? (
+                  <div class="org-actions">
+                    {editRole && (
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          setSpec({
+                            title: 'Edit direct role',
+                            description: m.inherited
+                              ? 'Change ' +
+                                m.name +
+                                "'s direct role. Their inherited access will not change."
+                              : 'Change ' + m.name + "'s role in this " + place + '.',
+                            label: 'Save role',
+                            fields: [
+                              {
+                                id: 'role',
+                                label: 'Role',
+                                initial: editRole,
+                                options: [
+                                  { value: 'MEMBER', label: 'Member' },
+                                  { value: 'MANAGER', label: 'Manager' },
+                                ],
+                              },
+                            ],
+                            submit: mutation(memberUrl, 'PUT', (v) => ({ role: v.role })),
+                          })
+                        }
+                      >
+                        Edit role
+                      </Button>
+                    )}
+                    {m.canRemoveDirectAccess && (
+                      <Button
+                        size="sm"
+                        kind="danger"
+                        onClick={() =>
+                          setSpec({
+                            title: 'Remove from ' + place,
+                            description: m.inherited
+                              ? 'Remove ' +
+                                m.name +
+                                "'s direct access? Their inherited access, assignments, history and logged time will remain."
+                              : 'Remove ' +
+                                m.name +
+                                "'s direct access to this " +
+                                place +
+                                '? Existing assignments, history and logged time will remain. Separate grants may still apply.',
+                            fields: [],
+                            danger: true,
+                            label: 'Remove access',
+                            submit: mutation(memberUrl, 'DELETE', () => ({})),
+                          })
+                        }
+                      >
+                        Remove from {place}
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <span class="org-muted">
+                    {global
+                      ? 'Managed in organization People'
+                      : m.access !== 'DIRECT'
+                        ? 'Managed at the source'
+                        : 'No permission to change this grant'}
+                  </span>
+                ),
+              ];
+            })}
+            empty={search ? 'No matching members' : 'No people have access'}
           />
           <div class="org-actions">
             <Button
