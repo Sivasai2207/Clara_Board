@@ -12,12 +12,13 @@
 import type { TargetedKeyboardEvent, TargetedPointerEvent } from 'preact';
 import type { Card } from '../../client/types.js';
 import { knownFor, pullRequestTone, pullRequestWords } from '../../components/pull-request.js';
-import { BlockedReply, blockerQuestion } from '../../components/reply.js';
+import { BlockedReply } from '../../components/reply.js';
 import { Chip, Hidden, Mark, Time } from '../../components/ui.js';
 import { CheckIcon, PriorityIcon } from '../../icons.js';
 import { liveLine } from '../../lib/events.js';
 import { actorName, isAgent, priorityLabel, statusLabel } from '../../lib/format.js';
 import { hueOf } from '../../lib/hue.js';
+import { blockerQuestion } from '../../lib/needs.js';
 import { canChange, useClara } from '../../state/context.js';
 import { chatWords } from '../ticket/work.js';
 
