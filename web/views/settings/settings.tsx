@@ -20,11 +20,14 @@ import { Button, Mark } from '../../components/ui.js';
 import { CloseIcon, CopyIcon, LockIcon, PlusIcon } from '../../icons.js';
 import { isAgent, statusLabel } from '../../lib/format.js';
 import { type Clara, useClara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
+import { formatRoute } from '../../state/router.js';
 import { InlineInput } from '../ticket/inline.js';
 import { Routing, Runs } from './conductor.js';
 import {
   type Check,
   limitStatuses,
+  mayEditOrganizationLimit,
   numberOf,
   REVIEW_CHOICES,
   type ReviewMode,
@@ -296,7 +299,17 @@ function Checks({ clara, config, locked }: { clara: Clara; config: Config; locke
   );
 }
 
-function Limits({ clara, config, locked }: { clara: Clara; config: Config; locked: boolean }) {
+function Limits({
+  clara,
+  config,
+  locked,
+  automationLocked = locked,
+}: {
+  clara: Clara;
+  config: Config;
+  locked: boolean;
+  automationLocked?: boolean;
+}) {
   const [epics, setEpics] = usePending(config.automations.epic_auto_done);
   const limits = config.wip_limits as Record<string, number | undefined>;
   return (
@@ -334,7 +347,12 @@ function Limits({ clara, config, locked }: { clara: Clara; config: Config; locke
         help={
           <>
             How long an agent may hold a ticket in progress without changing it before its claim
-            counts as stale. <code>clara doctor --fix</code> lets a stale claim go.
+            counts as stale.{' '}
+            {!organizationProject() && (
+              <>
+                <code>clara doctor --fix</code> lets a stale claim go.
+              </>
+            )}
           </>
         }
       >
@@ -354,7 +372,7 @@ function Limits({ clara, config, locked }: { clara: Clara; config: Config; locke
         <input
           type="checkbox"
           checked={epics}
-          disabled={locked}
+          disabled={automationLocked}
           onChange={async (event) => {
             const next = event.currentTarget.checked;
             setEpics(next);
@@ -390,13 +408,26 @@ export function SettingsView() {
     view.scrollTop += heading.getBoundingClientRect().top - view.getBoundingClientRect().top;
   }, [section, ready]);
   if (board === undefined) return null;
-  const { config, agents } = board;
+  const { agents } = board;
+  const config = store.config.value ?? board.config;
   const me = store.me.value;
-  const locked = me !== undefined && isAgent(me);
+  const org = organizationProject();
+  const agent = me !== undefined && isAgent(me);
+  const locked = !!org || agent;
+  const limitsLocked = org ? !mayEditOrganizationLimit(org.admin, me, store.account.value) : locked;
 
   return (
     <div class="settings">
-      {locked ? (
+      {org ? (
+        <p class="settings-trust">
+          <LockIcon />
+          <span>
+            {limitsLocked
+              ? 'Project settings are read-only here.'
+              : 'You can change work-in-progress limits and the stale-claim time here. Other board settings are read-only.'}
+          </span>
+        </p>
+      ) : agent ? (
         <p class="settings-trust">
           <LockIcon />
           <span>Only people change the settings. Agents can read them.</span>
@@ -404,7 +435,11 @@ export function SettingsView() {
       ) : null}
 
       <Section id="settings-project" title="Project">
-        <Row label="Name" field="settings-name">
+        <Row
+          label="Name"
+          field="settings-name"
+          help={org ? 'Project names are managed in the workspace project list.' : undefined}
+        >
           <InlineInput
             id="settings-name"
             framed
@@ -425,55 +460,83 @@ export function SettingsView() {
         </Row>
       </Section>
 
-      <Section
-        id="settings-people"
-        title="People"
-        intro="The people who work this board. They are offered when a ticket is assigned, and a comment that mentions someone not listed gets a warning."
-      >
-        {config.people.length === 0 ? (
-          <p class="settings-empty">No one is listed yet.</p>
-        ) : (
-          <ul class="settings-list">
-            {config.people.map((person) => (
-              <li key={person} class="settings-item">
-                <Mark actor={person} size="sm" />
-                <span class="settings-item-name">{person}</span>
-                {person === me ? <span class="settings-item-note">you</span> : null}
-                {locked ? null : (
-                  <Button
-                    size="sm"
-                    kind="quiet"
-                    icon={<CloseIcon />}
-                    aria-label={`Remove ${person}`}
-                    onClick={() => void removePerson(clara, person)}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {locked ? null : (
-          <div class="settings-add">
-            <label class="visually-hidden" for="settings-person">
-              Add a person
-            </label>
-            <InlineInput
-              id="settings-person"
-              framed
-              value=""
-              clearOnSave
-              placeholder="Add a person by name, such as bharat"
-              onSave={(name) => addPerson(clara, name)}
-            />
-          </div>
-        )}
-      </Section>
+      {org ? (
+        <Section
+          id="settings-people"
+          title="People"
+          intro="Project access is managed in Project people."
+        >
+          <a class="button button-sm" href={formatRoute({ view: 'members', params: {} })}>
+            Open Project people
+          </a>
+        </Section>
+      ) : (
+        <Section
+          id="settings-people"
+          title="People"
+          intro="The people who work this board. They are offered when a ticket is assigned, and a comment that mentions someone not listed gets a warning."
+        >
+          {config.people.length === 0 ? (
+            <p class="settings-empty">No one is listed yet.</p>
+          ) : (
+            <ul class="settings-list">
+              {config.people.map((person) => (
+                <li key={person} class="settings-item">
+                  <Mark actor={person} size="sm" />
+                  <span class="settings-item-name">{person}</span>
+                  {person === me ? <span class="settings-item-note">you</span> : null}
+                  {locked ? null : (
+                    <Button
+                      size="sm"
+                      kind="quiet"
+                      icon={<CloseIcon />}
+                      aria-label={`Remove ${person}`}
+                      onClick={() => void removePerson(clara, person)}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {locked ? null : (
+            <div class="settings-add">
+              <label class="visually-hidden" for="settings-person">
+                Add a person
+              </label>
+              <InlineInput
+                id="settings-person"
+                framed
+                value=""
+                clearOnSave
+                placeholder="Add a person by name, such as bharat"
+                onSave={(name) => addPerson(clara, name)}
+              />
+            </div>
+          )}
+        </Section>
+      )}
 
       <Review clara={clara} config={config} locked={locked} />
-      <Checks clara={clara} config={config} locked={locked} />
+      {org ? (
+        <Section id="settings-checks" title="Checks">
+          <p class="settings-help">
+            Check commands are not displayed or configured in the organization portal.
+          </p>
+        </Section>
+      ) : (
+        <Checks clara={clara} config={config} locked={locked} />
+      )}
       <Runs clara={clara} config={config} locked={locked} />
-      <Routing clara={clara} config={config} locked={locked} />
-      <Limits clara={clara} config={config} locked={locked} />
+      {org ? (
+        <Section id="settings-routing" title="Routing">
+          <p class="settings-help">
+            Agent routing rules are not displayed or configured in the organization portal.
+          </p>
+        </Section>
+      ) : (
+        <Routing clara={clara} config={config} locked={locked} />
+      )}
+      <Limits clara={clara} config={config} locked={limitsLocked} automationLocked={locked} />
       <Routines clara={clara} />
       {clara.store.readOnly === undefined ? <BrowserAlerts clara={clara} /> : null}
 
@@ -509,11 +572,15 @@ export function SettingsView() {
         id="settings-setup"
         title="Set up an agent"
         intro={
-          <>
-            Run one of these in the repository. It adds Clara's MCP server, its skill and the
-            working agreement where that agent reads them, and leaves everything else as it was.
-            Which agents have been run for real is in <code>docs/CONDUCTOR.md</code>.
-          </>
+          org ? (
+            'These commands are for a local repository checkout. Copying one does not configure or grant access to this portal.'
+          ) : (
+            <>
+              Run one of these in the repository. It adds Clara's MCP server, its skill and the
+              working agreement where that agent reads them, and leaves everything else as it was.
+              Which agents have been run for real is in <code>docs/CONDUCTOR.md</code>.
+            </>
+          )
         }
       >
         <ul class="settings-setups">
