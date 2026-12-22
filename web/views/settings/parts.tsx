@@ -7,7 +7,9 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { Config } from '../../client/types.js';
 import type { Clara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
 import { isRefusal } from '../../state/store.js';
+import { mayEditOrganizationLimit } from './facts.js';
 
 /** Saves one setting, or puts it back to its default when `value` is undefined. */
 export async function save(
@@ -16,6 +18,13 @@ export async function save(
   value: unknown,
   done?: string,
 ): Promise<boolean> {
+  const org = organizationProject();
+  if (
+    org &&
+    (!mayEditOrganizationLimit(org.admin, clara.store.me.value, clara.store.account.value) ||
+      !/^(wip_limits\.[a-z_]+|stale_after_minutes)$/.test(key))
+  )
+    return false;
   const input = value === undefined ? { key, unset: true } : { key, value };
   const answer = await clara.store.act(
     'config.set',

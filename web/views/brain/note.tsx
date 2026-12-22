@@ -21,7 +21,7 @@ import { Button, EmptyState, Kbd, Skeleton } from '../../components/ui.js';
 import { CloseIcon, EditIcon } from '../../icons.js';
 import { isAgent, plural } from '../../lib/format.js';
 import { MOD_KEY } from '../../lib/platform.js';
-import { canChange, useClara } from '../../state/context.js';
+import { useClara } from '../../state/context.js';
 import { isRefusal } from '../../state/store.js';
 import { GraphCanvas } from './canvas.js';
 import {
@@ -80,6 +80,7 @@ function Links({ title, links }: { title: string; links: LinkOut[] }) {
 }
 
 export interface NotePaneProps {
+  allowAuthoring: boolean;
   path: string;
   /** Where each wikilink goes; changes only when the vault does. */
   wikilink: (target: string) => { href: string; ghost: boolean };
@@ -144,6 +145,7 @@ function LocalGraph({ graph, path }: { graph: BrainGraph; path: string }) {
 }
 
 export function NotePane({
+  allowAuthoring,
   path,
   wikilink,
   graph,
@@ -234,17 +236,19 @@ export function NotePane({
   }, [path]);
 
   const writable =
-    canChange(clara) && writeRefusal(path, me !== undefined && isAgent(me)) === undefined;
+    allowAuthoring && writeRefusal(path, me !== undefined && isAgent(me)) === undefined;
   const dirty = draft !== undefined && draft.text !== draft.from;
 
   const edit = (text: string, at: string | undefined) => {
+    if (!writable) return;
     setDraft({ text, from: text, ...(at === undefined ? {} : { version: at }) });
     setTab('code');
     requestAnimationFrame(() => code.current?.focus());
   };
 
   const save = async () => {
-    if (draft === undefined || saving || !dirty || draft.text.length > NOTE_LIMIT) return;
+    if (!writable || draft === undefined || saving || !dirty || draft.text.length > NOTE_LIMIT)
+      return;
     setSaving(true);
     const result = await store.act<{ path: string; version?: string; created: boolean }>(
       'brain.write',
@@ -314,7 +318,8 @@ export function NotePane({
 
   // A note just made opens to be written, once its first text is read.
   useEffect(() => {
-    if (!fresh || read === undefined || read.note.path !== path || draft !== undefined) return;
+    if (!writable || !fresh || read === undefined || read.note.path !== path || draft !== undefined)
+      return;
     onFreshOpened?.();
     edit(read.text, read.version);
   });
@@ -425,7 +430,7 @@ export function NotePane({
           </>
         ) : null}
       </div>
-      {managing === 'rename' && read !== undefined ? (
+      {writable && managing === 'rename' && read !== undefined ? (
         <RenameNoteDialog
           path={path}
           version={read.version}
@@ -436,7 +441,7 @@ export function NotePane({
           }}
         />
       ) : null}
-      {managing === 'delete' && read !== undefined ? (
+      {writable && managing === 'delete' && read !== undefined ? (
         <DeleteNoteDialog
           path={path}
           version={read.version}
@@ -490,9 +495,9 @@ export function NotePane({
                 ? 'A document of the repository: it is read here, and changed in the repository itself.'
                 : path.toLowerCase().startsWith('agents/')
                   ? 'An agent profile says what an agent may run, so it is edited by hand in an editor.'
-                  : canChange(clara)
+                  : allowAuthoring
                     ? 'This note is written through its own commands.'
-                    : 'This board is read-only.'}
+                    : 'This note is read-only.'}
             </p>
           ) : null}
         </div>

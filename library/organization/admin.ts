@@ -127,7 +127,7 @@ const day = z.string().refine(validDate);
 export const membershipSchema = z
   .strictObject({ from: day, to: day.optional(), primary: z.boolean().default(true) })
   .refine((x) => !x.to || x.from < x.to);
-export const endMembershipSchema = z.strictObject({ effectiveTo: day });
+const endMembershipSchema = z.strictObject({ effectiveTo: day, expectedFrom: day.optional() });
 export const settingsSchema = z.strictObject({
   name: nameSchema.optional(),
   timezone: tzSchema.optional(),
@@ -795,15 +795,27 @@ export function endMembership(
   u: OrgUser,
   teamId: string,
   userId: string,
-  to: string,
+  raw: unknown,
 ) {
   requireAdmin(u);
   findTeam(s, teamId);
   lookupUser(s, userId);
+  const history = s.manifest.memberships.filter((m) => m.teamId === teamId && m.userId === userId);
+  if (!history.length) return missing();
+  const { effectiveTo: to, expectedFrom } = parse(endMembershipSchema, raw);
+  const open = history.find((m) => !m.to);
+  // A pinned form can only close the still-open row it displayed, including after a CAS retry.
+  if (expectedFrom !== undefined && (!open || open.from !== expectedFrom))
+    return conflict(
+      'This membership changed. Close this form and reload the team before trying again.',
+    );
   const m =
-    s.manifest.memberships.find(
-      (m) => m.teamId === teamId && m.userId === userId && m.from < to && (!m.to || m.to >= to),
-    ) ?? missing();
+    expectedFrom !== undefined
+      ? open
+      : history.find((row) => row.from < to && (!row.to || row.to >= to));
+  if (open && (!m || m === open) && to <= open.from)
+    return invalid(`The first inactive date must be after ${open.from}.`);
+  if (!m) return missing();
   m.to = to;
   return { result: m };
 }

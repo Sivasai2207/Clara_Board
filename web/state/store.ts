@@ -32,7 +32,7 @@ import {
 } from '../client/types.js';
 import { eventSentence } from '../lib/events.js';
 import { countNeeds, type Inbox, type Needs, needsOf } from '../lib/needs.js';
-import { organizationProject } from './organization.js';
+import { canReadManagerBoard, organizationProject } from './organization.js';
 
 /** A button on a toast, such as Undo. */
 export interface ToastAction {
@@ -75,7 +75,7 @@ export interface StoreOptions {
   now?: () => number;
   setTimeout?: (run: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
-  /** How long an override outlives the answer when the board never shows its version. */
+  /** How long to allow normal stream delivery before requesting a fresh authorized board. */
   settleMs?: number;
   /** The least time between two announcements in the live region. */
   announceMs?: number;
@@ -212,19 +212,18 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
   });
   /** The time, a little behind, so relative times like "4 min ago" stay true. */
   const clock: Signal<number> = signal(now());
-  const overrides: Signal<ReadonlyMap<string, { change: Partial<Card>; token: number }>> = signal(
-    new Map(),
-  );
-
+  // Each unresolved action owns only its own fields. A later refusal can't undo an earlier save.
+  type Layer = ReadonlyMap<string, Partial<Card>>;
+  const overrides = signal<ReadonlyMap<number, Layer>>(new Map());
   const cards: ReadonlySignal<readonly Card[]> = computed(() => {
     const tickets = board.value?.tickets ?? [];
-    const laid = overrides.value;
-    if (laid.size === 0) return tickets;
+    if (!overrides.value.size) return tickets;
+    const edits = new Map<string, Partial<Card>>();
+    for (const layer of overrides.value.values()) {
+      for (const [id, change] of layer) edits.set(id, { ...edits.get(id), ...change });
+    }
     return tickets
-      .map((card) => {
-        const over = laid.get(card.id);
-        return over === undefined ? card : { ...card, ...over.change };
-      })
+      .map((card) => (edits.has(card.id) ? { ...card, ...edits.get(card.id) } : card))
       .sort(compareCards);
   });
 
@@ -281,7 +280,11 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
   // --- optimistic changes -------------------------------------------------------------------
 
   let nextToken = 1;
-  const waiting: { token: number; version: string; timer: unknown }[] = [];
+  const waiting = new Map<number, string>();
+  let refreshTimer: unknown;
+  // A post-ack stream can settle only writes already acknowledged when it was opened.
+  let refreshing: number[] | undefined;
+  let scopeEpoch = 0;
   const recentVersions: string[] = [];
   /**
    * The settings a `config.set` answered with, kept like a card's change until the board shows
@@ -291,28 +294,72 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
   const savedConfig: Signal<{ config: Config; token: number } | undefined> = signal(undefined);
 
   function lay(changes: readonly CardChange[], token: number): void {
-    const next = new Map(overrides.value);
-    for (const { id, change } of changes) {
-      next.set(id, { change: { ...next.get(id)?.change, ...change }, token });
-    }
-    overrides.value = next;
+    const layer = new Map<string, Partial<Card>>();
+    for (const { id, change } of changes) layer.set(id, { ...layer.get(id), ...change });
+    overrides.value = new Map(overrides.value).set(token, layer);
   }
-  function lift(token: number): void {
-    const index = waiting.findIndex((wait) => wait.token === token);
-    if (index !== -1) {
-      cancel(waiting[index]?.timer);
-      waiting.splice(index, 1);
+  function cancelIdleRefresh(): void {
+    if (!waiting.size && refreshTimer !== undefined) {
+      cancel(refreshTimer);
+      refreshTimer = undefined;
     }
+  }
+  function lift(token: number, confirmed = false): void {
+    waiting.delete(token);
+    cancelIdleRefresh();
     if (savedConfig.value?.token === token) savedConfig.value = undefined;
-    if (![...overrides.value.values()].some((over) => over.token === token)) return;
+    const done = overrides.value.get(token);
+    if (done === undefined) return;
     const next = new Map(overrides.value);
-    for (const [id, over] of next) if (over.token === token) next.delete(id);
+    next.delete(token);
+    // A newer reflected change must not reveal an older unconfirmed value for the same field.
+    // An older action that actually commits later will be shown by the authoritative stream.
+    if (confirmed) {
+      for (const [older, prior] of next) {
+        if (older >= token) continue;
+        const remaining = new Map(prior);
+        for (const [id, applied] of done) {
+          const pending = prior.get(id);
+          if (!pending) continue;
+          const fields = Object.fromEntries(
+            Object.entries(pending).filter(([key]) => !Object.hasOwn(applied, key)),
+          );
+          if (Object.keys(fields).length) remaining.set(id, fields);
+          else remaining.delete(id);
+        }
+        if (remaining.size) next.set(older, remaining);
+        else {
+          next.delete(older);
+          if (savedConfig.value?.token !== older) waiting.delete(older);
+        }
+      }
+    }
     overrides.value = next;
+    cancelIdleRefresh();
   }
   function settleWaiting(): void {
     const version = board.value?.version;
     if (version === undefined) return;
-    for (const wait of [...waiting]) if (wait.version === version) lift(wait.token);
+    for (const [token, expected] of waiting) if (version === expected) lift(token, true);
+  }
+  function scheduleRefresh(): void {
+    if (refreshTimer !== undefined || refreshing !== undefined || !waiting.size) return;
+    refreshTimer = later(() => {
+      refreshTimer = undefined;
+      if (!following || !waiting.size || connection.value === 'locked') return;
+      refreshing = [...waiting.keys()];
+      following.reconnect();
+    }, settleMs);
+  }
+  function clearPending(): void {
+    scopeEpoch++;
+    if (refreshTimer !== undefined) cancel(refreshTimer);
+    refreshTimer = undefined;
+    refreshing = undefined;
+    waiting.clear();
+    overrides.value = new Map();
+    savedConfig.value = undefined;
+    recentVersions.length = 0;
   }
   function remember(version: string): void {
     recentVersions.push(version);
@@ -324,7 +371,7 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
   let inboxTimer: unknown;
   let inboxAsked = 0;
   function askInbox(): void {
-    if (organizationProject() && !organizationProject()?.canManage) return;
+    if (!canReadManagerBoard()) return;
     if (inboxTimer !== undefined) cancel(inboxTimer);
     inboxTimer = later(() => {
       inboxTimer = undefined;
@@ -444,10 +491,11 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
   let following: Following | undefined;
   let ticking: ReturnType<typeof setInterval> | undefined;
 
-  function take(next: BoardValue): void {
+  function take(next: BoardValue, full = false): void {
     batch(() => {
       board.value = next;
       problem.value = undefined;
+      if (full) recentVersions.length = 0;
       remember(next.version);
       settleWaiting();
     });
@@ -496,24 +544,39 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
       if (++ticks % 2 === 0) askPrs();
     }, 30_000);
     let seeded = false;
+    const epoch = scopeEpoch;
     following = client.follow({
       board(next) {
-        take(next);
+        if (epoch !== scopeEpoch) return;
+        batch(() => {
+          take(next, true);
+          if (refreshing !== undefined) {
+            for (const token of refreshing) lift(token, true);
+            refreshing = undefined;
+            scheduleRefresh();
+          }
+        });
         if (!seeded) {
           seeded = true;
           void seedEvents();
         }
       },
-      patch: onPatch,
+      patch(patch) {
+        if (epoch === scopeEpoch) onPatch(patch);
+      },
       problem(found) {
+        if (epoch !== scopeEpoch) return;
         problem.value = found;
       },
       connection(state) {
+        if (epoch !== scopeEpoch) return;
+        if (state === 'locked') clearPending();
         connection.value = state;
       },
     });
     client.session().then(
       (session) => {
+        if (epoch !== scopeEpoch) return;
         // Whoever reads a read-only board is nobody on it.
         if (readOnly === undefined) me.value = session.actor;
         serverVersion.value = session.version;
@@ -524,10 +587,12 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
         machine.value = session.projects === true && client.projects !== undefined;
       },
       (error: unknown) => {
+        if (epoch !== scopeEpoch) return;
         const refusal = asRefusal(error);
         // The hosted board, for someone who has not signed in: the page offers to.
         if (refusal.code === 'NOT_SIGNED_IN') account.value = { signedIn: false };
         if (refusal.status === 401 || refusal.status === 403) {
+          clearPending();
           connection.value = 'locked';
         }
       },
@@ -547,7 +612,7 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
     prsTimer = undefined;
     if (chatsTimer !== undefined) cancel(chatsTimer);
     chatsTimer = undefined;
-    for (const wait of waiting.splice(0)) cancel(wait.timer);
+    clearPending();
   }
 
   // --- calls --------------------------------------------------------------------------------
@@ -592,16 +657,28 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
       if (opts.quiet !== true) notify({ tone: 'error', message, hint });
       return refusal;
     }
+    const epoch = scopeEpoch;
     const token = nextToken++;
     if (opts.optimistic !== undefined && opts.optimistic.length > 0) lay(opts.optimistic, token);
     const answers: Answer<unknown>[] = [];
     for (const step of steps) {
       try {
         answers.push(await client.call(step.name, step.input));
+        if (epoch !== scopeEpoch)
+          return new CallError(
+            'SCOPE_CHANGED',
+            'The board connection changed.',
+            'Reopen the board to check what was saved.',
+            0,
+          );
       } catch (error) {
+        if (epoch !== scopeEpoch) return asRefusal(error);
         lift(token);
         const refusal = asRefusal(error);
-        if (refusal.code === 'NO_KEY' || refusal.code === 'WRONG_KEY') connection.value = 'locked';
+        if (refusal.code === 'NO_KEY' || refusal.code === 'WRONG_KEY') {
+          clearPending();
+          connection.value = 'locked';
+        }
         if (opts.quiet !== true) {
           notify({ tone: 'error', message: refusal.message, hint: refusal.hint });
           const undo = opts.undo === true ? undoOf(answers) : undefined;
@@ -621,10 +698,11 @@ export function createStore(client: ClaraClient, options: StoreOptions = {}) {
       if (value?.config !== undefined) savedConfig.value = { config: value.config, token };
     }
     const latest = changed.at(-1);
-    if (latest === undefined || recentVersions.includes(latest.version)) lift(token);
-    else {
-      const timer = later(() => lift(token), settleMs);
-      waiting.push({ token, version: latest.version, timer });
+    if (latest === undefined) lift(token);
+    else if (recentVersions.includes(latest.version)) lift(token, true);
+    else if (savedConfig.value?.token === token || overrides.value.has(token)) {
+      waiting.set(token, latest.version);
+      scheduleRefresh();
     }
     for (const answer of answers) {
       for (const warning of answer.warnings) notify({ tone: 'info', message: warning });

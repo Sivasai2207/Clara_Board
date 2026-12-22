@@ -1,3 +1,4 @@
+import type { BoardValue } from '../client/types.js';
 import { organizationActor } from '../state/organization.js';
 /**
  * Words and numbers as the web app writes them (docs/DESIGN.md, "Words"): statuses named the
@@ -42,6 +43,12 @@ export function isAgent(actor: string | undefined): boolean {
 /** `agent:claude` reads "claude"; a person reads as their name. */
 export function actorName(actor: string): string {
   return isAgent(actor) ? actor.slice('agent:'.length) : (organizationActor(actor) ?? actor);
+}
+
+export function assigneeName(board: BoardValue | undefined, actor: string): string {
+  return board?.assigneeLabels === undefined || isAgent(actor)
+    ? actorName(actor)
+    : (board.assigneeLabels[actor]?.display ?? actor);
 }
 
 /** Up to two letters for a person's mark, one for an agent's. */

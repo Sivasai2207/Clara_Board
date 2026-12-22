@@ -3,7 +3,7 @@
  * up next when no sprint is open, and how this week went against the last. Pure, so it is
  * tested without a page.
  */
-import type { Card } from '../../client/types.js';
+import type { Card, Chat } from '../../client/types.js';
 
 const DAY = 86_400_000;
 
@@ -193,16 +193,17 @@ export function firstSteps(facts: {
   brief: boolean;
   plans: number;
   cards: readonly Card[];
-  chats: number;
-  runs: number;
+  chats: readonly Pick<Chat, 'role' | 'ticket'>[];
+  hasTicketChat?: boolean;
+  /** Hosted organizations cannot start ticket chats from the portal. */
+  offersTicketChat: boolean;
 }): FirstSteps {
   const { cards } = facts;
   const work = cards.filter((card) => card.type !== 'epic');
   const reviewed = work.some((card) => card.status === 'done');
   const started =
-    facts.chats > 0 ||
-    facts.runs > 0 ||
-    work.some((card) => card.status !== 'backlog' && card.status !== 'todo');
+    facts.hasTicketChat ??
+    facts.chats.some((chat) => chat.role === 'ticket' && Boolean(chat.ticket?.trim()));
   const done: Record<FirstStep, boolean> = {
     brief: facts.brief,
     plan: facts.plans > 0 || cards.some((card) => card.type === 'epic'),
@@ -210,9 +211,11 @@ export function firstSteps(facts: {
     chat: started,
     review: reviewed,
   };
-  const steps = (['brief', 'plan', 'ticket', 'chat', 'review'] as const).map((key) => ({
-    key,
-    done: done[key],
-  }));
+  const steps = (['brief', 'plan', 'ticket', 'chat', 'review'] as const)
+    .filter((key) => key !== 'chat' || facts.offersTicketChat)
+    .map((key) => ({
+      key,
+      done: done[key],
+    }));
   return { steps, show: !reviewed && !steps.every((step) => step.done) };
 }

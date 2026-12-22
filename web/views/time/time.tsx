@@ -2,7 +2,6 @@ import { useRef, useState } from 'preact/hooks';
 import {
   allocations,
   dayAdd,
-  duration,
   hm,
   monday,
   scopeEpic,
@@ -12,6 +11,7 @@ import {
   type Worklog,
 } from '../../../library/time/model.js';
 import { Dialog } from '../../components/dialog.js';
+import { DurationSelect, validDuration } from '../../components/duration-select.js';
 import { lazy } from '../../components/lazy.js';
 import { Button, Field } from '../../components/ui.js';
 import { PlusIcon } from '../../icons.js';
@@ -342,7 +342,7 @@ export function TimeView() {
                         type="button"
                         key={d}
                         class={`time-day ${d === day ? 'selected' : ''} ${d.slice(0, 7) !== month ? 'outside' : ''}`}
-                        aria-label={`${d} ${hm(total(d))}`}
+                        aria-current={d === data.today ? 'date' : undefined}
                         aria-pressed={d === day}
                         onClick={() => {
                           setSelected(d);
@@ -351,7 +351,7 @@ export function TimeView() {
                       >
                         <span>
                           {Number(d.slice(8))}
-                          {d === data.today ? ' •' : ''}
+                          {d === data.today && <span aria-hidden="true"> •</span>}
                         </span>
                         <strong>{total(d) ? hm(total(d)) : '—'}</strong>
                         <small>
@@ -373,6 +373,7 @@ export function TimeView() {
                               </span>
                             </span>
                           ))}
+                        <span class="visually-hidden">{d}</span>
                       </button>
                     )),
                     <div key={`${w[0]}total`} class="time-week-total">
@@ -629,12 +630,13 @@ function Settings({
 }) {
   const { store } = useClara();
   const [timezone, setTimezone] = useState(data.timezone);
-  const [target, setTarget] = useState(data.target ? hm(data.target) : '');
+  const [target, setTarget] = useState(data.target);
   const [error, setError] = useState('');
   async function save() {
+    if (target !== undefined && !validDuration(target, 10080)) return;
     const r = await store.act<TimeData>(
       'time.settings',
-      { timezone, target: target.trim() ? duration(target) : null, request_id: token() },
+      { timezone, target: target ?? null, request_id: token() },
       { quiet: true },
     );
     if (isRefusal(r)) {
@@ -650,7 +652,11 @@ function Settings({
       title="Time tracking settings"
       onClose={close}
       footer={
-        <Button kind="primary" onClick={() => void save()}>
+        <Button
+          kind="primary"
+          disabled={target !== undefined && !validDuration(target, 10080)}
+          onClick={() => void save()}
+        >
           Save
         </Button>
       }
@@ -664,12 +670,14 @@ function Settings({
             onInput={(e) => setTimezone(e.currentTarget.value)}
           />
         </Field>
-        <Field id="time-goal" label="Weekly target (optional)">
-          <input
-            class="input"
+        <Field id="time-goal-hours" label="Weekly target (optional)">
+          <DurationSelect
             id="time-goal"
+            label="Weekly target (optional)"
             value={target}
-            onInput={(e) => setTarget(e.currentTarget.value)}
+            onChange={setTarget}
+            max={10080}
+            optional
           />
         </Field>
         {error && <p role="alert">{error}</p>}

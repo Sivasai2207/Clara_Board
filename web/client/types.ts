@@ -4,14 +4,18 @@
  * Views never fetch; they go through a client, so they run the same under either.
  */
 import type { z } from 'zod';
-import type { BoardValue, Patch } from '../../library/model/patch.js';
+import type { BoardValue as CoreBoard, Patch } from '../../library/model/patch.js';
 import type { ChatAgent, Event } from '../../library/model/types.js';
 import type { ticketChanges, ticketReview } from '../../library/ops/context.js';
 import type { PlanApplied, PlanShown, PlanSummary } from '../../library/ops/plan.js';
 import type { runGet, runList } from '../../library/ops/run-reads.js';
 import type { ticketGet } from '../../library/ops/tickets.js';
 
-export type { BoardValue, Event, Patch };
+export type { Event, Patch };
+/** Full authenticated organization browser snapshots carry current, presentation-only labels. */
+export type BoardValue = CoreBoard & {
+  assigneeLabels?: Record<string, { display: string; login: string }>;
+};
 export type Card = BoardValue['tickets'][number];
 /** One ticket as `ticket.get` gives it: the whole ticket, its text, and what it waits on. */
 export type TicketDetail = z.output<typeof ticketGet.output>;
@@ -108,6 +112,7 @@ export interface Chat {
 /** The chats on this machine, as `session.list` gives them. */
 export interface Chats {
   chats: Chat[];
+  hasTicketChat?: boolean;
   live: number;
   waiting: number;
 }

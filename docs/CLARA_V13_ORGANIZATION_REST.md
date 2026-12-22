@@ -35,7 +35,7 @@ page after the 409. Counts and pagination apply only to the caller's permitted d
 | GET | /api/organization/teams/:tid | team and effective-dated member records |
 | PATCH | /api/organization/teams/:tid | optional name, description, archived |
 | POST/PUT | /api/organization/teams/:tid/members/:uid | from, optional to, primary (default true); dates YYYY-MM-DD; from inclusive, to exclusive |
-| DELETE | /api/organization/teams/:tid/members/:uid | effectiveTo YYYY-MM-DD |
+| DELETE | /api/organization/teams/:tid/members/:uid | effectiveTo YYYY-MM-DD; optional expectedFrom YYYY-MM-DD |
 | GET | /api/organization/audit | optional action, actor; audit records |
 | GET | /api/organization/settings | organization name, timezone, ownerId |
 | PATCH | /api/organization/settings | owner-only name and/or timezone |
@@ -49,7 +49,11 @@ these endpoints; the owner can appoint/demote admins, other admins cannot.
 
 Team membership intervals do not overlap for the same user/team and there is at most one
 primary team on each date. Secondary teams do not contribute an extra primary allocation.
-Archiving a team preserves member history and prevents new memberships.
+The end date is the **first inactive day** and must follow the start. To end a selected open
+row, the portal sends `expectedFrom` with that row’s start. If it is no longer the open row
+for this team and person, the request returns 409 without changing history; reload the team
+before trying again. Without `expectedFrom`, authorized callers may still shorten the historical
+interval that contains the requested end boundary. Archiving preserves history and prevents new memberships.
 
 ## Workspace and project administration
 

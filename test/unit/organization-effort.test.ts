@@ -267,6 +267,20 @@ describe('Organization effort aggregation', () => {
     expect(value.teams.find((x) => x.id === t2)?.minutes).toBe(0);
     expect(value.people.find((x) => x.id === alice.id)?.minutes).toBe(30);
   });
+  it('attributes unstamped worklogs up to but not including the first inactive calendar date', () => {
+    const m = manifest();
+    const membership = m.memberships.find((x) => x.userId === alice.id && x.primary);
+    if (!membership) throw Error('missing membership');
+    membership.to = '2026-10-02';
+    const logs = [
+      worklog(alice, 'LEARN-1', 40, '2026-10-01'),
+      worklog(alice, 'LEARN-2', 20, '2026-10-02'),
+    ];
+    expect(report(m, [board(p1, logs)], filters({ teamId: t1 })).value.totalMinutes).toBe(40);
+    expect(report(m, [board(p1, logs)], filters({ teamId: UNASSIGNED })).value.totalMinutes).toBe(
+      20,
+    );
+  });
   it('preserves frozen reporting teams and explicit null despite current primary-team changes', () => {
     const m = manifest();
     m.memberships = m.memberships.filter((t) => t.userId !== alice.id);

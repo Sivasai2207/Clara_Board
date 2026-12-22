@@ -6,8 +6,10 @@
  */
 import type { TargetedKeyboardEvent, TargetedPointerEvent } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { duration as parseTimeEstimate } from '../../../library/time/model.js';
+import { hm } from '../../../library/time/model.js';
 import type { Card, Sprint } from '../../client/types.js';
+import { Dialog } from '../../components/dialog.js';
+import { DurationSelect, validDuration } from '../../components/duration-select.js';
 import { Button, Chip, EmptyState, Hidden, Mark } from '../../components/ui.js';
 import {
   ChevronDownIcon,
@@ -870,7 +872,18 @@ function QuickAdd({
     else clara.ui.drafts.set(draft, value);
   };
 
-  const [estimate, setEstimate] = useState('');
+  const estimateDraft = `${draft}:estimate`;
+  const [estimate, setEstimate] = useState<number | undefined>(() => {
+    const saved = clara.ui.drafts.get(estimateDraft);
+    return saved === undefined ? undefined : Number(saved);
+  });
+  const [more, setMore] = useState(false);
+  const [pendingEstimate, setPendingEstimate] = useState<number>();
+  const keepEstimate = (value: number | undefined) => {
+    setEstimate(value);
+    if (value === undefined) clara.ui.drafts.delete(estimateDraft);
+    else clara.ui.drafts.set(estimateDraft, String(value));
+  };
   if (!open) {
     return (
       <Button
@@ -891,11 +904,11 @@ function QuickAdd({
   // drops the keyboard); a refused title comes back if nothing new was typed meanwhile.
   const send = async () => {
     const value = text.trim();
-    if (value === '') return;
+    if (value === '' || (estimate !== undefined && !validDuration(estimate, 1000000))) return;
     keep('');
     const answer = await clara.store.act<{ ticket: { id: string } }>('ticket.create', {
       title: value,
-      ...(estimate.trim() ? { estimate_minutes: parseTimeEstimate(estimate) ?? -1 } : {}),
+      ...(estimate !== undefined ? { estimate_minutes: estimate } : {}),
       status: group.value === null ? 'backlog' : 'todo',
       ...(group.value === null ? {} : { sprint: group.value }),
     });
@@ -903,54 +916,101 @@ function QuickAdd({
       if ((field.current?.value ?? '') === '') keep(value);
       return;
     }
-    setEstimate('');
+    if (
+      clara.ui.drafts.get(estimateDraft) === (estimate === undefined ? undefined : String(estimate))
+    ) {
+      keepEstimate(undefined);
+    }
     clara.store.say(`Added ${answer.value.ticket.id} to ${title}.`);
   };
 
   return (
-    <form
-      class="backlog-adding"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-    >
-      <details>
-        <summary>More fields</summary>
-        <label>
-          Time estimate{' '}
-          <input
-            class="input input-sm"
-            placeholder="2h 30m"
-            value={estimate}
-            onInput={(e) => setEstimate(e.currentTarget.value)}
-          />
+    <>
+      <form
+        class="backlog-adding"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <Button
+          kind="quiet"
+          size="sm"
+          aria-label={estimate === undefined ? 'More fields' : `More fields: ${hm(estimate)}`}
+          onPointerDown={(event) => event.currentTarget.focus()}
+          onClick={() => {
+            setPendingEstimate(estimate);
+            setMore(true);
+          }}
+        >
+          {estimate === undefined ? 'More fields' : hm(estimate)}
+        </Button>
+        <label class="visually-hidden" for={`${group.key}-add`}>
+          New ticket in {title}
         </label>
-      </details>
-      <label class="visually-hidden" for={`${group.key}-add`}>
-        New ticket in {title}
-      </label>
-      <input
-        ref={field}
-        id={`${group.key}-add`}
-        class="input input-sm backlog-add-field"
-        value={text}
-        placeholder="Title, then Enter"
-        autoComplete="off"
-        onInput={(event) => keep(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            onOpen(false);
+        <input
+          ref={field}
+          id={`${group.key}-add`}
+          class="input input-sm backlog-add-field"
+          value={text}
+          placeholder="Title, then Enter"
+          autoComplete="off"
+          onInput={(event) => keep(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              onOpen(false);
+            }
+          }}
+          onBlur={(event) => {
+            if (
+              text.trim() === '' &&
+              estimate === undefined &&
+              !event.currentTarget.form?.contains(event.relatedTarget as Node | null)
+            )
+              onOpen(false);
+          }}
+        />
+        <Button
+          size="sm"
+          type="submit"
+          disabled={
+            text.trim() === '' || (estimate !== undefined && !validDuration(estimate, 1000000))
           }
-        }}
-        onBlur={() => {
-          if (text.trim() === '' && estimate.trim() === '') onOpen(false);
-        }}
-      />
-      <Button size="sm" type="submit" disabled={text.trim() === ''}>
-        Add
-      </Button>
-    </form>
+        >
+          Add
+        </Button>
+      </form>
+      <Dialog
+        open={more}
+        title="Time estimate"
+        size="sm"
+        onClose={() => setMore(false)}
+        footer={
+          <>
+            <Button onClick={() => setMore(false)}>Cancel</Button>
+            <Button
+              kind="primary"
+              disabled={pendingEstimate !== undefined && !validDuration(pendingEstimate, 1000000)}
+              onClick={() => {
+                keepEstimate(pendingEstimate);
+                setMore(false);
+              }}
+            >
+              Done
+            </Button>
+          </>
+        }
+      >
+        <DurationSelect
+          id={`${group.key}-estimate`}
+          label="Time estimate"
+          value={pendingEstimate}
+          onChange={setPendingEstimate}
+          max={1000000}
+          optional
+        />
+      </Dialog>
+    </>
   );
 }

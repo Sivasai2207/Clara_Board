@@ -100,6 +100,16 @@ try {
   });
   await page.locator('.header').getByRole('button', { name: 'Stop timer' }).tap();
   await expect(page.getByRole('dialog', { name: 'Review stopped timer' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('group', { name: 'Duration', exact: true })
+      .getByRole('combobox', { name: 'Hours' }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('group', { name: 'Duration', exact: true })
+      .getByRole('combobox', { name: 'Minutes' }),
+  ).toBeVisible();
   await page.waitForTimeout(220);
   const save = await page.getByRole('button', { name: 'Save time', exact: true }).boundingBox();
   if (!save || save.width < 60 || save.x + save.width > width)
@@ -127,12 +137,15 @@ try {
   await page.getByRole('button', { name: 'Add time', exact: true }).tap();
   await page.getByLabel('Ticket', { exact: true }).selectOption('STUDY-2');
   await page.getByLabel('Study date', { exact: true }).fill('2026-12-21');
-  await page.getByLabel('Duration', { exact: true }).fill('5m');
+  const duration = page.getByRole('group', { name: 'Duration', exact: true });
+  await duration.getByLabel('Hours', { exact: true }).selectOption('0');
+  await duration.getByLabel('Minutes', { exact: true }).selectOption('5');
   await page.getByLabel('Note', { exact: true }).fill('=1+1');
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Save time', exact: true }).tap();
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('5m');
+  await expect(duration.getByLabel('Hours', { exact: true })).toHaveValue('0');
+  await expect(duration.getByLabel('Minutes', { exact: true })).toHaveValue('5');
   await expect(page.getByLabel('Note', { exact: true })).toHaveValue('=1+1');
   expect(direct('time', 'report').logs.length).toBe(6);
   await page.waitForTimeout(220);

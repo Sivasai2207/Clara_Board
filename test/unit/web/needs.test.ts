@@ -48,8 +48,33 @@ describe('needsOf', () => {
       card('CLA-4', { status: 'done' }),
     );
     const needs = needsOf(inbox, cards, [], 'ada');
-    expect(needs.questions.map((one) => one.id)).toEqual(['CLA-1']);
+    expect(needs.questions).toEqual([]);
+    expect(needs.blockers.map((one) => one.id)).toEqual(['CLA-1']);
     expect(needs.reviews.map((one) => one.id)).toEqual(['CLA-3']);
+  });
+
+  it('separates genuine questions and legacy reasons from whitespace-only manual blocks', () => {
+    const inbox: Inbox = {
+      blocked: ['CLA-1', 'CLA-2', 'CLA-3'].map((id) => ticket(id)),
+      review: [],
+      mentions: [],
+    };
+    const needs = needsOf(
+      inbox,
+      cardsOf(
+        card('CLA-1', { status: 'blocked', blocked_question: '  Which branch? ' }),
+        card('CLA-2', {
+          status: 'blocked',
+          blocked_question: ' ',
+          blocked_reason: 'Need decision',
+        }),
+        card('CLA-3', { status: 'blocked', blocked_question: ' ', blocked_reason: ' ' }),
+      ),
+      [],
+      'ada',
+    );
+    expect(needs.questions.map((c) => c.id)).toEqual(['CLA-1', 'CLA-2']);
+    expect(needs.blockers.map((c) => c.id)).toEqual(['CLA-3']);
   });
 
   it('drops a mention the person has acted on since, and puts the newest first', () => {
@@ -85,7 +110,8 @@ describe('countNeeds', () => {
     expect(
       countNeeds({
         asks: [ask('01JASK000000000000000000A1', 'CLA-1', '2026-11-18T08:05:00.000Z')],
-        questions: [one],
+        questions: [],
+        blockers: [one],
         reviews: [two],
         mentions: [{ card: one, event: said('CLA-1', 'bharat', '2026-11-18T08:00:00.000Z') }],
       }),

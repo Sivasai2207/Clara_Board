@@ -160,12 +160,19 @@ async function project(name: string, key: string, prefix: string) {
   await expect(p.locator('.project-name').first()).toHaveText(name);
   await shot(p, prefix + '_created_empty_board');
 }
+async function chooseDuration(page: Page, name: string, duration: string) {
+  const parts = /^(?:(\d+)h)?\s*(?:(\d+)m)?$/.exec(duration);
+  if (!parts) throw Error('Invalid proof duration: ' + duration);
+  const group = page.getByRole('group', { name, exact: true });
+  await group.getByLabel('Hours', { exact: true }).selectOption(parts[1] ?? '0');
+  await group.getByLabel('Minutes', { exact: true }).selectOption(parts[2] ?? '0');
+}
 async function createTicket(page: Page, title: string, estimate: string, prefix: string) {
   await page.getByRole('button', { name: 'Add ticket', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'New ticket' })).toBeVisible();
   await shot(page, prefix + '_empty_ticket');
   await page.getByLabel('Title', { exact: true }).fill(title);
-  await page.getByLabel('Time estimate', { exact: true }).fill(estimate);
+  await chooseDuration(page, 'Time estimate', estimate);
   await shot(page, prefix + '_ticket_filled');
   await page
     .getByRole('dialog', { name: 'New ticket' })
@@ -182,13 +189,13 @@ async function addTop(
   note: string,
   prefix: string,
 ) {
-  await page.getByRole('button', { name: new RegExp('^' + day + ' ') }).click();
+  await page.getByRole('button', { name: new RegExp(day + '$') }).click();
   await page.getByRole('button', { name: 'Add time', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Log time' })).toBeVisible();
   await expect(page.getByLabel('Study date')).toHaveValue(day);
   await shot(page, prefix + '_empty_log');
   await page.getByLabel('Ticket', { exact: true }).selectOption(ticket);
-  await page.getByLabel('Duration', { exact: true }).fill(duration);
+  await chooseDuration(page, 'Duration', duration);
   await page.getByLabel('Note', { exact: true }).fill(note);
   await shot(page, prefix + '_log_filled_before_submit');
   await page.getByRole('button', { name: 'Save time', exact: true }).click();
@@ -321,7 +328,7 @@ try {
   await expect(p.locator('.time-kpis')).toContainText('3h 25m');
   const row = p.getByRole('row').filter({ hasText: 'Temporary acceptance log' });
   await row.getByRole('button', { name: 'Edit', exact: true }).click();
-  await p.getByLabel('Duration', { exact: true }).fill('30m');
+  await chooseDuration(p, 'Duration', '30m');
   await shot(p, '13a_Maya_edit_30m_before');
   await p.getByRole('button', { name: 'Save time', exact: true }).click();
   await expect(p.locator('.time-kpis')).toContainText('3h 30m');
@@ -353,6 +360,12 @@ try {
   await expect(p.getByRole('button', { name: 'Stop timer' }).first()).toBeVisible();
   await p.getByRole('button', { name: 'Stop timer' }).first().click();
   await expect(p.getByRole('dialog', { name: /Review stopped timer/i })).toBeVisible();
+  const review = p.getByRole('dialog', { name: /Review stopped timer/i });
+  await chooseDuration(p, 'Duration', '24h 1m');
+  await expect(review.getByLabel('Confirm long session')).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Save time', exact: true })).toBeDisabled();
+  await review.getByLabel('Confirm long session').check();
+  await expect(review.getByRole('button', { name: 'Save time', exact: true })).toBeEnabled();
   await shot(p, '13d_AI_timer_review');
   p.once('dialog', (d) => d.accept());
   await p.getByRole('button', { name: 'Discard', exact: true }).click();

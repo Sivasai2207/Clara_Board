@@ -208,7 +208,7 @@ async function loadKind<T extends object>(
   const records = new Map<string, T>();
   for (const result of results) {
     if (result === undefined) continue;
-    if (result.ok) {
+    if (result.ok === true) {
       const record = result.value as T;
       records.set(kind.nameOf(record), record);
     } else {

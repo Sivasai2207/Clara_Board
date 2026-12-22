@@ -140,9 +140,9 @@ test('the views are behind the menu, and a ticket opens and changes by touch', a
 test('a blocker is answered on a phone', async ({ page, board }) => {
   await board.open(page, 'needs');
   const need = page.locator('li.need').filter({ hasText: 'PAY-6' });
-  await need.getByRole('button', { name: 'Answer' }).tap();
+  await need.getByRole('button', { name: 'Answer and resume work', exact: true }).tap();
   await need.getByRole('textbox', { name: 'Answer PAY-6' }).fill('No: at most the charge.');
-  await need.getByRole('button', { name: 'Send' }).tap();
+  await need.getByRole('button', { name: 'Send and resume work', exact: true }).tap();
   await expect(toasts(page)).toContainText('Answered PAY-6');
   expect(ticketOnDisk(board, 'PAY-6').status).toBe('in_progress');
 });

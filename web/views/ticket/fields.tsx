@@ -7,12 +7,13 @@
 import { type ComponentChildren, Fragment } from 'preact';
 import { useState } from 'preact/hooks';
 import { TICKET_TYPES } from '../../../library/model/types.js';
-import { duration, hm } from '../../../library/time/model.js';
+import { hm } from '../../../library/time/model.js';
 import type { Card } from '../../client/types.js';
+import { DurationSelect, validDuration } from '../../components/duration-select.js';
 import { PullRequest } from '../../components/pull-request.js';
-import { Chip, Hidden, Mark } from '../../components/ui.js';
+import { Button, Chip, Hidden, Mark } from '../../components/ui.js';
 import { CloseIcon, PriorityIcon, StatusIcon } from '../../icons.js';
-import { actorName, isAgent, priorityLabel, shortDate, statusLabel } from '../../lib/format.js';
+import { assigneeName, isAgent, priorityLabel, shortDate, statusLabel } from '../../lib/format.js';
 import { openPicker, type PickerKind, takeWhy, updateTicket } from '../../state/actions.js';
 import { type Clara, canChange, useClara } from '../../state/context.js';
 import { TicketTimeValues } from '../time/common.js';
@@ -91,6 +92,76 @@ function saveField(
   // A reason typed on the page goes with a change of plan: the sprint, the points.
   const why = field === 'sprint' || field === 'points' ? takeWhy(clara, front.id) : {};
   return updateTicket(clara, front.id, { [field]: value, ...why }, shown, said);
+}
+
+/** Edit the two parts as one duration, with one atomic ticket update on Save. */
+function EstimateField({ front, live }: { front: Front; live: boolean }) {
+  const clara = useClara();
+  const [edit, setEdit] = useState<{ value: number | undefined }>();
+  const [busy, setBusy] = useState(false);
+  const [reset, setReset] = useState(0);
+  const draft = edit === undefined ? front.estimate_minutes : edit.value;
+  const dirty = edit !== undefined;
+  if (!live)
+    return (
+      <Value text={front.estimate_minutes === undefined ? undefined : hm(front.estimate_minutes)} />
+    );
+  const focusHours = () =>
+    requestAnimationFrame(() =>
+      document.getElementById(`${front.id}-estimate_minutes-hours`)?.focus(),
+    );
+  const cancel = () => {
+    setEdit(undefined);
+    setReset((n) => n + 1);
+    focusHours();
+  };
+  async function save() {
+    if (busy || !dirty || (draft !== undefined && !validDuration(draft, 1000000))) return;
+    setBusy(true);
+    const saved = await saveField(
+      clara,
+      front,
+      'estimate_minutes',
+      draft ?? null,
+      'Time estimate updated.',
+    );
+    setBusy(false);
+    if (saved) {
+      setEdit(undefined);
+      focusHours();
+    }
+  }
+  return (
+    <div class="duration-inline">
+      <DurationSelect
+        key={reset}
+        id={`${front.id}-estimate_minutes`}
+        label="Time estimate"
+        value={draft}
+        onChange={(value) => {
+          setEdit(Object.is(value, front.estimate_minutes) ? undefined : { value });
+        }}
+        max={1000000}
+        optional
+        disabled={busy}
+      />
+      {dirty && (
+        <div class="duration-actions">
+          <Button
+            size="sm"
+            kind="primary"
+            disabled={busy || (draft !== undefined && !validDuration(draft, 1000000))}
+            onClick={() => void save()}
+          >
+            Save estimate
+          </Button>
+          <Button size="sm" disabled={busy} onClick={cancel}>
+            Cancel estimate
+          </Button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function Labels({ front, live, known }: { front: Front; live: boolean; known: readonly string[] }) {
@@ -191,7 +262,7 @@ function ReadFields({ front }: { front: Front }) {
       <Row label="Assignee">
         <span class="prop-static">
           {holder === undefined ? null : <Mark actor={holder} size="sm" />}
-          {holder === undefined ? 'Nobody' : actorName(holder)}
+          {holder === undefined ? 'Nobody' : assigneeName(board, holder)}
           {holder !== undefined && isAgent(holder) ? <Hidden> (agent)</Hidden> : null}
         </span>
       </Row>
@@ -357,14 +428,16 @@ export function Fields({ front, live }: { front: Front; live: boolean }) {
             id={id}
             name="Assignee"
             shortcut="a"
-            value={holder === undefined ? 'Nobody' : actorName(holder)}
+            value={holder === undefined ? 'Nobody' : assigneeName(board, holder)}
           >
             {holder === undefined ? null : <Mark actor={holder} size="sm" />}
-            {holder === undefined ? 'Nobody' : actorName(holder)}
+            {holder === undefined ? 'Nobody' : assigneeName(board, holder)}
             {holder !== undefined && isAgent(holder) ? <Hidden> (agent)</Hidden> : null}
           </PickerButton>
         ) : (
-          <span class="prop-static">{holder === undefined ? 'Nobody' : actorName(holder)}</span>
+          <span class="prop-static">
+            {holder === undefined ? 'Nobody' : assigneeName(board, holder)}
+          </span>
         )}
       </Row>
       <Row label="Priority">
@@ -416,22 +489,8 @@ export function Fields({ front, live }: { front: Front; live: boolean }) {
           }
         />
       </Row>
-      <Row label="Time estimate" htmlFor={field('estimate_minutes')}>
-        <InlineInput
-          id={field('estimate_minutes')}
-          value={front.estimate_minutes === undefined ? '' : hm(front.estimate_minutes)}
-          placeholder="2h 30m"
-          readOnly={!live}
-          onSave={(value) =>
-            saveField(
-              clara,
-              front,
-              'estimate_minutes',
-              value.trim() === '' ? null : (duration(value) ?? -1),
-              'Time estimate updated.',
-            )
-          }
-        />
+      <Row label="Time estimate">
+        <EstimateField key={front.id} front={front} live={live} />
       </Row>
       <TicketTimeValues id={front.id} estimate={front.estimate_minutes} />
       <Row label="Labels">

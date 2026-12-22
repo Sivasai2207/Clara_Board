@@ -9,6 +9,7 @@ import { serve } from '@hono/node-server';
 import { type BrowserContext, chromium, expect, type Page } from '@playwright/test';
 // @ts-expect-error Built handler.
 import { hostedHandler } from '../dist/hosted.js';
+import { projectRoot } from '../library/storage/workspace.js';
 import { fakeOrganizationGitHub } from '../test/helpers/fake-organization-github.js';
 
 // Test-only deterministic fixture and independent expected totals (no application aggregators).
@@ -179,6 +180,19 @@ const raw = async (
     throw Error(method + ' ' + url + ' ' + r.status() + ': ' + (await r.text()).slice(0, 400));
   return (await r.json()).value;
 };
+const durationGroup = (p: Page, name: string) => p.getByRole('group', { name, exact: true });
+const chooseDuration = async (p: Page, name: string, minutes: number) => {
+  const group = durationGroup(p, name);
+  await group.getByLabel('Hours', { exact: true }).selectOption(String(Math.floor(minutes / 60)));
+  await group.getByLabel('Minutes', { exact: true }).selectOption(String(minutes % 60));
+};
+const expectDuration = async (p: Page, name: string, minutes: number) => {
+  const group = durationGroup(p, name);
+  await expect(group.getByLabel('Hours', { exact: true })).toHaveValue(
+    String(Math.floor(minutes / 60)),
+  );
+  await expect(group.getByLabel('Minutes', { exact: true })).toHaveValue(String(minutes % 60));
+};
 const open = async (p: Page, path: string, title: string) => {
   await p.goto(origin + path);
   await expect(p.getByRole('heading', { name: title, exact: true }).first()).toBeVisible({
@@ -217,6 +231,36 @@ const url = (w: { id: string }, p: { id: string }, view = 'home') =>
   '/#/workspaces/' + w.id + '/projects/' + p.id + '/' + view;
 const api = (w: { id: string }, p: { id: string }) =>
   '/api/workspaces/' + w.id + '/projects/' + p.id;
+const brainNotice = 'Brain notes are read-only in this organization.';
+const brainReadOnly = async (p: Page, base: string) => {
+  const calls: string[] = [];
+  const record = (req: { url(): string }) => {
+    const op = new URL(req.url()).pathname.split('/api/ops/')[1];
+    if (op?.startsWith('brain.')) calls.push(op);
+  };
+  p.on('request', record);
+  try {
+    await p.goto(origin + base + '?note=decisions%2Fqa.md');
+    await expect(p.getByText(brainNotice, { exact: true })).toBeVisible();
+    await expect(p.getByRole('heading', { name: 'QA decision', exact: true })).toBeVisible();
+    for (const name of ['New note', 'Sync', 'Set up the brain', 'Edit', 'Rename', 'Delete'])
+      await expect(p.getByRole('button', { name, exact: true })).toHaveCount(0);
+    await p.getByLabel('Find notes').fill('QA decision');
+    await expect.poll(() => calls.includes('brain.search')).toBe(true);
+    await p.goto(origin + base + '?note=decisions%2Fmissing.md');
+    await expect(p.getByText('There is no note at decisions/missing.md yet.')).toBeVisible();
+    await expect(p.getByRole('button', { name: 'Create the note' })).toHaveCount(0);
+    await p.keyboard.press('Control+s');
+    await expect(p.locator('.brain-edit')).toHaveCount(0);
+    expect(calls).toContain('brain.map');
+    expect(calls).toContain('brain.read');
+    expect(calls.filter((op) => !['brain.map', 'brain.read', 'brain.search'].includes(op))).toEqual(
+      [],
+    );
+  } finally {
+    p.off('request', record);
+  }
+};
 const grant = async (w: { id: string }, p: { id: string }, who: string, n: string) => {
   await open(current, url(w, p, 'members'), 'Project people');
   await shot(current, n + '_project_people_before');
@@ -241,9 +285,104 @@ try {
   await shot(current, '02_owner_empty_workspace');
   const learning = await workspace('Learning', 'AI engineering and Python practice', '03');
   const ai = await project(learning, 'AI Engineer', 'AIENG', '04');
+  // Hosted Settings exposes just the two board-local limit keys; project membership lives in the roster.
+  await open(current, url(learning, ai, 'settings'), 'Settings');
+  const settingsWrites: string[] = [];
+  const watchSettings = (request: import('@playwright/test').Request) => {
+    if (request.url().endsWith('/api/ops/config.set'))
+      settingsWrites.push(String(request.postDataJSON()?.key));
+  };
+  current.on('request', watchSettings);
+  const projectPeople = current.getByRole('region', { name: 'People', exact: true });
+  await expect(projectPeople.getByRole('link', { name: 'Open Project people' })).toHaveAttribute(
+    'href',
+    url(learning, ai, 'members').slice(1),
+  );
+  await expect(projectPeople.locator('button,input')).toHaveCount(0);
+  await expect(current.locator('#settings-name')).not.toBeEditable();
+  await expect(current.getByRole('checkbox', { name: /Close an epic/ })).toBeDisabled();
+  for (const group of ['Checks', 'Routing'])
+    await expect(
+      current.getByRole('region', { name: group, exact: true }).locator('input,button'),
+    ).toHaveCount(0);
+  const wipInput = current.locator('#settings-limit-in_progress'),
+    staleInput = current.locator('#settings-stale');
+  await expect(wipInput).toBeEditable();
+  await wipInput.fill('97');
+  const saveWip = current.waitForResponse((r) => r.url().endsWith('/config.set'));
+  await wipInput.press('Enter');
+  expect((await saveWip).status()).toBe(200);
+  await staleInput.fill('73');
+  const saveStale = current.waitForResponse((r) => r.url().endsWith('/config.set'));
+  await staleInput.blur();
+  expect((await saveStale).status()).toBe(200);
+  await current.reload();
+  await expect(wipInput).toHaveValue('97');
+  await expect(staleInput).toHaveValue('73');
+  // A different edit remains independent after an earlier confirmed value has settled.
+  await wipInput.fill('98');
+  const secondWip = current.waitForResponse((r) => r.url().endsWith('/config.set'));
+  await wipInput.blur();
+  expect((await secondWip).status()).toBe(200);
+  await current.reload();
+  await expect(wipInput).toHaveValue('98');
+
+  await projectPeople.getByRole('link', { name: 'Open Project people' }).click();
+  await expect(current.getByRole('heading', { name: 'Project people', exact: true })).toBeVisible();
+  expect(settingsWrites).toEqual([
+    'wip_limits.in_progress',
+    'stale_after_minutes',
+    'wip_limits.in_progress',
+  ]);
+  current.off('request', watchSettings);
+  mark(
+    'Hosted Settings links to the project roster, exposes no unsupported writes, and saves both allowed limits across reload',
+  );
+  const notePath = projectRoot(ai.slug) + '/decisions/qa.md';
+  const noteText = '# QA decision\n\nA synthetic read-only project note.\n';
+  fixture.github.push(fixture.repo, { [notePath]: noteText }, 'seed synthetic Brain read fixture');
+  await brainReadOnly(current, url(learning, ai, 'brain'));
+  expect(fixture.github.files(fixture.repo)[notePath]).toBe(noteText);
   await open(current, '/#/workspaces', 'Workspaces');
   const personal = await workspace('Personal', 'Private projects and home lab', '05');
   const maya = await project(personal, 'Maya AI', 'MAYA', '06');
+  await raw(
+    context,
+    '/api/ops/ticket.create',
+    'POST',
+    { title: 'Synthetic backlog seed', status: 'backlog' },
+    maya.slug,
+  );
+  await current.goto(origin + url(personal, maya, 'backlog'));
+  await current.getByRole('button', { name: 'Add a ticket to No sprint', exact: true }).click();
+  await current.getByRole('button', { name: 'More fields', exact: true }).click();
+  const backlogEstimate = current.getByRole('dialog', { name: 'Time estimate', exact: true });
+  await expect(backlogEstimate).toBeVisible();
+  await expect(durationGroup(current, 'Time estimate')).toBeVisible();
+  await chooseDuration(current, 'Time estimate', 97);
+  await shot(current, '06a_backlog_estimate_dialog');
+  await backlogEstimate.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(backlogEstimate).not.toBeVisible();
+  await expect(current.locator('dialog[open]')).toHaveCount(0);
+  await current
+    .getByLabel('New ticket in No sprint', { exact: true })
+    .fill('Synthetic backlog estimate');
+  await current
+    .locator('.backlog-adding')
+    .getByRole('button', { name: 'Add', exact: true })
+    .click();
+  await expect(current.getByText('Added MAYA-2 to No sprint.', { exact: true })).toBeVisible();
+  const backlogTicket = await raw(
+    context,
+    '/api/ops/ticket.get',
+    'POST',
+    { id: 'MAYA-2' },
+    maya.slug,
+  );
+  expect(backlogTicket.ticket.estimate_minutes).toBe(97);
+  await current.reload();
+  await expect(current.getByText('Synthetic backlog estimate', { exact: true })).toBeVisible();
+  await shot(current, '06a_backlog_estimate_saved');
   await open(current, '/#/workspaces', 'Workspaces');
   await shot(current, '07_owner_workspace_chooser');
   mark('Owner created two independent workspaces and projects using UI');
@@ -282,6 +421,84 @@ try {
     else await control.selectOption('');
     await expect(current.getByRole('button', { name: 'Next page', exact: true })).toBeEnabled();
   }
+  // These people exist only in this isolated fixture. A name on the last page must be
+  // discoverable from the first, and filtered totals must not create an empty last page.
+  for (let i = 0; i < 101; i++) {
+    const id = 'ffffffff-ffff-4fff-8fff-' + String(i).padStart(12, '0');
+    const login = 'roster-test-' + i;
+    const name = [
+      'Cohort',
+      ...[49, 50, 51, 100].filter((n) => i < n).map((n) => 'Group' + n + 'x'),
+      i === 100 ? 'Last+Person/#' : '',
+    ]
+      .join(' ')
+      .trim();
+    directory.users.push({
+      id,
+      githubId: String(20_000 + i),
+      login,
+      name,
+      role: 'USER',
+      status: 'ACTIVE',
+      createdAt: directory.createdAt,
+      authVersion: 1,
+    });
+    directory.grants.push({
+      scope: 'project',
+      scopeId: ai.id,
+      userId: id,
+      role: 'MEMBER',
+      createdAt: directory.createdAt,
+      grantedBy: fixture.ownerId,
+    });
+  }
+  fixture.github.push(fixture.repo, { [manifestPath]: JSON.stringify(directory) });
+  const rosterPage = await context.newPage();
+  for (const [base, link, title] of [
+    [
+      '/api/workspaces/' + learning.id,
+      '/#/workspaces/' + learning.id + '/members',
+      'Workspace people',
+    ],
+    [api(learning, ai), url(learning, ai, 'members'), 'Project people'],
+  ] as const) {
+    for (const count of [0, 49, 50, 51, 100, 101]) {
+      const search =
+        count === 0 ? 'no-such-member' : count === 101 ? 'cohort' : 'group' + count + 'x';
+      for (const offset of [0, 50, 100]) {
+        const list = await raw(
+          context,
+          base + '/members?limit=50&offset=' + offset + '&q=' + search,
+        );
+        expect(list.total).toBe(count);
+        expect(list.members.length).toBe(Math.min(50, Math.max(0, count - offset)));
+      }
+    }
+    const malformed = await context.request.get(origin + base + '/members?q=' + 'x'.repeat(121));
+    expect(malformed.status()).toBe(400);
+    await open(rosterPage, link, title);
+    const field = rosterPage.getByRole('searchbox', { name: 'Search members' }),
+      next = rosterPage.getByRole('button', { name: 'Next', exact: true }),
+      prev = rosterPage.getByRole('button', { name: 'Previous', exact: true });
+    await next.click();
+    await next.click();
+    await field.fill('  LAST+PERSON/#  ');
+    await expect(rosterPage.getByText('@roster-test-100', { exact: true })).toBeVisible();
+    await expect(prev).toBeDisabled();
+    await expect(next).toBeDisabled();
+    await expect(field).toBeFocused();
+    await field.fill('group50x');
+    await expect(rosterPage.locator('tbody tr')).toHaveCount(50);
+    await expect(next).toBeDisabled();
+    await field.fill('no-such-member');
+    await expect(rosterPage.getByText('No matching members', { exact: true })).toBeVisible();
+    await field.fill('');
+    await expect(next).toBeEnabled();
+  }
+  await rosterPage.close();
+  mark(
+    'Workspace and project People search the whole scoped roster, retain focus and correctly page filtered totals through 101 members',
+  );
   fixture.github.push(fixture.repo, { [manifestPath]: manifestBeforePaging });
   await current.reload();
   await expect(current.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
@@ -441,7 +658,7 @@ try {
   await alice.getByRole('button', { name: 'Add ticket', exact: true }).click();
   await shot(alice, '20_ticket_new_empty');
   await alice.getByLabel('Title', { exact: true }).fill('Synthetic Python exercise');
-  await alice.getByLabel('Time estimate').fill('6h');
+  await chooseDuration(alice, 'Time estimate', 397);
   await shot(alice, '21_ticket_new_filled');
   await alice
     .getByRole('dialog', { name: 'New ticket' })
@@ -450,29 +667,291 @@ try {
   await expect(alice.getByRole('heading', { name: 'Work log', exact: true })).toBeVisible({
     timeout: 20000,
   });
+  const readEstimate = async () =>
+    (await raw(aliceContext, '/api/ops/ticket.get', 'POST', { id: 'AIENG-1' }, ai.slug)).ticket
+      .estimate_minutes;
+  expect(await readEstimate()).toBe(397);
+  await alice.reload();
+  await expectDuration(alice, 'Time estimate', 397);
   await shot(alice, '22_ticket_saved');
+  // Inline selections must not commit until Save; Cancel restores the two-part value.
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await chooseDuration(alice, 'Time estimate', 97);
+  expect(await readEstimate()).toBe(397);
+  await alice.getByRole('button', { name: 'Cancel estimate', exact: true }).click();
+  await expectDuration(alice, 'Time estimate', 397);
+  // Dispatch both native changes in one browser turn: the second must retain the first
+  // even when Preact has not rendered the intermediate controlled value yet.
+  await durationGroup(alice, 'Time estimate').evaluate((group) => {
+    const hours = group.querySelector<HTMLSelectElement>('select[aria-label="Hours"]');
+    const minutes = group.querySelector<HTMLSelectElement>('select[aria-label="Minutes"]');
+    if (!hours || !minutes) throw Error('Missing duration selectors');
+    hours.value = '0';
+    hours.dispatchEvent(new Event('change', { bubbles: true }));
+    minutes.value = '1';
+    minutes.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expectDuration(alice, 'Time estimate', 1);
+  await shot(alice, '22a_mobile_estimate_before_save');
+  await alice.getByRole('button', { name: 'Save estimate', exact: true }).click();
+  await expect.poll(readEstimate).toBe(1);
+  await expect(alice.getByRole('button', { name: 'Save estimate', exact: true })).toHaveCount(0);
+  await expectDuration(alice, 'Time estimate', 1);
+  await durationGroup(alice, 'Time estimate')
+    .getByRole('button', { name: 'Clear time estimate' })
+    .click();
+  await alice.getByRole('button', { name: 'Save estimate', exact: true }).click();
+  await expect.poll(readEstimate).toBeUndefined();
+  await expect(alice.getByRole('button', { name: 'Save estimate', exact: true })).toHaveCount(0);
+  const estimateControls = durationGroup(alice, 'Time estimate');
+  await estimateControls.getByLabel('Hours', { exact: true }).selectOption('other');
+  const customHours = estimateControls.getByLabel('Custom hours', { exact: true });
+  await customHours.fill('200');
+  await estimateControls.getByLabel('Minutes', { exact: true }).selectOption('37');
+  await customHours.fill('');
+  await estimateControls.getByLabel('Minutes', { exact: true }).selectOption('42');
+  await expect(customHours).toBeVisible();
+  await customHours.fill('201');
+  await alice.getByRole('button', { name: 'Save estimate', exact: true }).click();
+  await expect.poll(readEstimate).toBe(201 * 60 + 42);
+  await expect(alice.getByRole('button', { name: 'Save estimate', exact: true })).toHaveCount(0);
+  await expect(customHours).toHaveValue('201');
+  await expect(estimateControls.getByLabel('Minutes', { exact: true })).toHaveValue('42');
+  await customHours.fill('16666');
+  await expect(customHours).toHaveValue('16666');
+  await estimateControls.getByLabel('Minutes', { exact: true }).selectOption('41');
+  await expect(customHours).toHaveValue('16666');
+  await expect(estimateControls.getByLabel('Minutes', { exact: true })).toHaveValue('41');
+  await expect(alice.getByRole('button', { name: 'Save estimate', exact: true })).toBeDisabled();
+  await estimateControls.getByLabel('Minutes', { exact: true }).selectOption('40');
+  await alice.getByRole('button', { name: 'Save estimate', exact: true }).click();
+  await expect.poll(readEstimate).toBe(1000000);
+  await alice.reload();
+  await expect(estimateControls.getByLabel('Custom hours', { exact: true })).toHaveValue('16666');
+  await expect(estimateControls.getByLabel('Minutes', { exact: true })).toHaveValue('40');
+  await chooseDuration(alice, 'Time estimate', 97);
+  await alice.getByRole('button', { name: 'Save estimate', exact: true }).click();
+  await expect.poll(readEstimate).toBe(97);
+  await alice.reload();
+  await expectDuration(alice, 'Time estimate', 97);
+  expect(await alice.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await shot(alice, '22b_mobile_estimate_after_reload');
+  await alice.setViewportSize({ width: 1440, height: 1000 });
+  // Moving a ticket to Blocked without a question must not make saving a status note resume it.
+  const blockedTicketId = 'AIENG-1';
+  const getStatus = async () =>
+    (await raw(aliceContext, '/api/ops/ticket.get', 'POST', { id: blockedTicketId }, ai.slug))
+      .ticket.status;
+  const face = alice.locator(`[data-card-face="${blockedTicketId}"]`);
+  const slot = alice.locator(`[data-card="${blockedTicketId}"]`);
+  const blocked = alice
+    .locator('[data-column="blocked"]')
+    .locator(`[data-card-face="${blockedTicketId}"]`);
+  const progress = alice
+    .locator('[data-column="in_progress"]')
+    .locator(`[data-card-face="${blockedTicketId}"]`);
+  const initialStatus = await getStatus();
+  await open(alice, url(learning, ai, 'board'), 'Board');
+  await face.focus();
+  await alice.keyboard.press('s');
+  await alice.getByRole('option', { name: 'In progress', exact: true }).click();
+  await expect(progress).toBeVisible();
+  await expect.poll(getStatus).toBe('in_progress');
+  const blockedColumn = alice.locator('ul[data-column="blocked"]');
+  await blockedColumn.scrollIntoViewIfNeeded();
+  const from = await face.boundingBox();
+  const to = await blockedColumn.boundingBox();
+  if (!from || !to) throw Error('Status drag source or target was not visible');
+  await alice.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await alice.mouse.down();
+  await alice.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 2, { steps: 4 });
+  await alice.mouse.move(to.x + to.width / 2, to.y + to.height - 40, { steps: 12 });
+  await alice.mouse.up();
+  await expect(blocked).toBeVisible();
+  await expect.poll(getStatus).toBe('blocked');
+  const note = 'Manual status note does not unblock this task';
+  const callout = slot.locator('.card-question');
+  await expect(callout).toBeVisible();
+  await callout.getByRole('button', { name: 'Add status note', exact: true }).click();
+  await callout.getByRole('textbox', { name: `Status note ${blockedTicketId}` }).fill(note);
+  await shot(alice, 'transition_01_board_note_before_save');
+  await callout.getByRole('button', { name: 'Save note', exact: true }).click();
+  await expect(
+    callout.getByRole('textbox', { name: `Status note ${blockedTicketId}` }),
+  ).toHaveCount(0);
+  await expect.poll(getStatus).toBe('blocked');
+  await alice.reload();
+  await expect(blocked).toBeVisible({ timeout: 20000 });
+  await shot(alice, 'transition_02_board_note_stays_blocked_after_reload');
+  await face.click();
+  await expect(alice.locator('.timeline')).toContainText(note);
+  const panel = alice.locator('.panel-callout');
+  await panel.getByRole('button', { name: 'Add status note', exact: true }).click();
+  const panelNote = 'Ticket panel status note also keeps the task blocked';
+  await panel.getByRole('textbox', { name: `Status note ${blockedTicketId}` }).fill(panelNote);
+  await panel.getByRole('button', { name: 'Save note', exact: true }).click();
+  await expect(panel.getByRole('textbox', { name: `Status note ${blockedTicketId}` })).toHaveCount(
+    0,
+  );
+  await expect.poll(getStatus).toBe('blocked');
+  await alice.reload();
+  await expect(alice.locator('.timeline')).toContainText(panelNote, { timeout: 20000 });
+  await alice
+    .getByRole('textbox', { name: `Comment on ${blockedTicketId}` })
+    .fill('Ordinary comment keeps status');
+  await alice.locator('form.comment').getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(alice.getByRole('textbox', { name: `Comment on ${blockedTicketId}` })).toHaveValue(
+    '',
+  );
+  await expect.poll(getStatus).toBe('blocked');
+  await alice.reload();
+  await expect(alice.locator('.timeline')).toContainText('Ordinary comment keeps status', {
+    timeout: 20000,
+  });
+  await shot(alice, 'transition_03_panel_note_and_comment_saved');
+  await raw(
+    aliceContext,
+    '/api/ops/ticket.move',
+    'POST',
+    { id: blockedTicketId, to: 'in_progress' },
+    ai.slug,
+  );
+  await raw(
+    aliceContext,
+    '/api/ops/ticket.block',
+    'POST',
+    {
+      id: blockedTicketId,
+      reason: 'Waiting for explicit decision',
+      question: 'Should testing continue?',
+    },
+    ai.slug,
+  );
+  await open(alice, url(learning, ai, 'board'), 'Board');
+  await alice.reload();
+  await expect(blocked).toBeVisible({ timeout: 20000 });
+  await expect(callout).toContainText('Should testing continue?', { timeout: 20000 });
+  await callout.getByRole('button', { name: 'Answer and resume work', exact: true }).click();
+  await callout
+    .getByRole('textbox', { name: `Answer ${blockedTicketId}` })
+    .fill('Yes, continue testing');
+  await shot(alice, 'transition_04_genuine_question_before_resume');
+  await callout.getByRole('button', { name: 'Send and resume work', exact: true }).click();
+  await expect(progress).toBeVisible();
+  await expect.poll(getStatus).toBe('in_progress');
+  await alice.reload();
+  await expect(progress).toBeVisible({ timeout: 20000 });
+  await face.click();
+  await expect(alice.locator('.timeline')).toContainText('Yes, continue testing');
+  await shot(alice, 'transition_05_genuine_answer_resumes_after_reload');
+  await raw(
+    aliceContext,
+    '/api/ops/ticket.move',
+    'POST',
+    { id: blockedTicketId, to: initialStatus },
+    ai.slug,
+  );
+  mark(
+    'Ordinary member status notes and comments keep Blocked; a genuine question answer resumes intentionally',
+  );
+  // A direct link cannot give an ordinary member access to the manager-only inbox.
+  let memberInboxCalls = 0;
+  const watchInbox = (request: import('@playwright/test').Request) => {
+    if (request.url().endsWith('/api/ops/activity.inbox')) memberInboxCalls++;
+  };
+  alice.on('request', watchInbox);
+  await open(alice, url(learning, ai, 'needs'), 'Needs you is unavailable');
+  await expect(
+    alice.getByText('Only project managers and organization admins can open this inbox.'),
+  ).toBeVisible();
+  const needsReturnHome = alice.getByRole('link', { name: 'Return to project home' });
+  await expect(needsReturnHome).toHaveAttribute('href', url(learning, ai, 'home').slice(1));
+  await needsReturnHome.focus();
+  await alice.keyboard.press('Enter');
+  await expect(alice).toHaveURL(origin + url(learning, ai, 'home'));
+  await expect(alice.locator('.ph')).toBeVisible();
+  await alice.keyboard.press('n');
+  await expect(alice).toHaveURL(origin + url(learning, ai, 'home'));
+  await expect(alice.getByRole('link', { name: 'Needs you', exact: true })).toHaveCount(0);
+  expect(memberInboxCalls).toBe(0);
+  alice.off('request', watchInbox);
+  mark(
+    'Member Needs link gives an accessible scoped Home route without requesting the manager inbox',
+  );
   await open(alice, url(learning, ai, 'time'), 'Time tracking');
   await expect(alice.getByRole('heading', { name: 'Monthly calendar' })).toBeVisible({
     timeout: 20000,
   });
   await alice.getByLabel('Choose month').fill('2026-10');
   await alice.getByLabel('Choose month').blur();
-  await alice.getByRole('button', { name: /^2026-10-01 / }).click();
+  await alice.getByRole('button', { name: /2026-10-01$/ }).click();
   await expect(alice.locator('.time-kpis')).toContainText('0m');
   await shot(alice, '23_month_empty');
   await alice.getByRole('button', { name: 'Add time', exact: true }).click();
   await expect(alice.getByRole('dialog', { name: 'Log time' })).toBeVisible();
   await shot(alice, '24_worklog_empty');
   await alice.getByLabel('Ticket', { exact: true }).selectOption('AIENG-1');
-  await alice.getByLabel('Duration', { exact: true }).fill(String(expectedEntries[0]?.minutes));
+  const firstMinutes = expectedEntries[0]?.minutes ?? 0;
+  // Required duration: zero does not submit. The exact 24h maximum is selectable.
+  const saveTime = alice.getByRole('button', { name: 'Save time', exact: true });
+  await expect(saveTime).toBeDisabled();
+  await chooseDuration(alice, 'Duration', 0);
+  await expect(saveTime).toBeDisabled();
+  await chooseDuration(alice, 'Duration', 1440);
+  await expect(saveTime).toBeEnabled();
+  await expectDuration(alice, 'Duration', 1440);
+  await shot(alice, '24a_worklog_maximum_24h');
+  await durationGroup(alice, 'Duration').getByLabel('Minutes', { exact: true }).selectOption('1');
+  await expect(saveTime).toBeDisabled();
+  await chooseDuration(alice, 'Duration', 1);
+  await expect(saveTime).toBeEnabled();
   await alice.getByLabel('Note', { exact: true }).fill('Synthetic exercise only');
   await shot(alice, '25_worklog_filled_before_submit');
   await alice.getByRole('button', { name: 'Save time', exact: true }).click();
   await expect(alice.getByText('Synthetic exercise only', { exact: true })).toBeVisible({
     timeout: 20000,
   });
+  let timeData = await raw(aliceContext, '/api/ops/time.report', 'POST', {}, ai.slug);
+  expect(timeData.logs[0].minutes).toBe(1);
+  const manualRow = alice.getByRole('row').filter({ hasText: 'Synthetic exercise only' });
+  await manualRow.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expectDuration(alice, 'Duration', 1);
+  await chooseDuration(alice, 'Duration', firstMinutes);
+  await saveTime.click();
+  await expect(alice.getByRole('dialog', { name: 'Edit time' })).toHaveCount(0);
+  timeData = await raw(aliceContext, '/api/ops/time.report', 'POST', {}, ai.slug);
+  expect(timeData.logs[0].minutes).toBe(firstMinutes);
   await shot(alice, '26_worklog_saved');
+  mark(
+    'Duration dropdowns save optional estimates and required manual worklogs with exact minutes, clear/cancel and mobile persistence',
+  );
   mark('Regular user creates and logs a work item; admin creation is hidden');
+
+  // Weekly goal is optional and has a separate 168h bound. Restore it before reporting totals.
+  await open(current, url(learning, ai, 'time'), 'Time tracking');
+  await current.getByRole('button', { name: 'Time settings', exact: true }).click();
+  await chooseDuration(current, 'Weekly target (optional)', 10080);
+  await shot(current, '26a_weekly_target_168h');
+  await current
+    .getByRole('dialog', { name: 'Time tracking settings' })
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await expect(current.getByRole('dialog', { name: 'Time tracking settings' })).toHaveCount(0);
+  let settingsData = await raw(context, '/api/ops/time.report', 'POST', {}, ai.slug);
+  expect(settingsData.target).toBe(10080);
+  await current.getByRole('button', { name: 'Time settings', exact: true }).click();
+  await expectDuration(current, 'Weekly target (optional)', 10080);
+  await durationGroup(current, 'Weekly target (optional)')
+    .getByRole('button', { name: 'Clear weekly target (optional)' })
+    .click();
+  await current
+    .getByRole('dialog', { name: 'Time tracking settings' })
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await expect(current.getByRole('dialog', { name: 'Time tracking settings' })).toHaveCount(0);
+  settingsData = await raw(context, '/api/ops/time.report', 'POST', {}, ai.slug);
+  expect(settingsData.target).toBeUndefined();
+  mark('Weekly goal selects exact 168h maximum, persists on reopen and clears without zero');
   for (const [i, { date, minutes }] of expectedEntries.entries()) {
     if (i === 0) continue;
     const ctx = i < 12 ? aliceContext : context;
@@ -506,6 +985,19 @@ try {
   });
   await expect(current.locator('.org-table').first()).toContainText(fmt(teamA));
   await expect(current.locator('.org-table').first()).toContainText(fmt(teamB));
+  const dailyChart = current.getByRole('region', { name: 'Daily totals' });
+  const weeklyChart = current.getByRole('region', { name: 'Weekly totals' });
+  await expect(dailyChart).toHaveAttribute('tabindex', '0');
+  await expect(weeklyChart).not.toHaveAttribute('tabindex', '0');
+  await dailyChart.focus();
+  await current.keyboard.press('Shift+Tab');
+  await expect(dailyChart).not.toBeFocused();
+  await current.keyboard.press('Tab');
+  await expect(dailyChart).toBeFocused();
+  await current.keyboard.press('ArrowDown');
+  await expect.poll(() => dailyChart.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await current.keyboard.press('Tab');
+  await expect(dailyChart).not.toBeFocused();
   await shot(current, '27_organization_team_effort_seeded');
   await current.locator('.org-content').evaluate((el) => (el.scrollTop = el.scrollHeight));
   await shot(current, '27b_effort_daily_weekly_and_items');
@@ -537,8 +1029,9 @@ try {
   await current.getByLabel('Choose month').blur();
   await expect(current.locator('.time-kpis')).toContainText(fmt(totalMinutes));
   for (const { date, minutes, ticketId } of expectedEntries) {
-    const day = current.getByRole('button', { name: date + ' ' + fmt(minutes), exact: true });
-    await expect(day).toBeVisible();
+    const day = current.getByRole('button', { name: new RegExp(date + '$') });
+    await expect(day.locator('strong')).toHaveText(fmt(minutes));
+    await expect(day).toHaveAccessibleName(new RegExp(ticketId + ' · ' + fmt(minutes)));
     await expect(day).toContainText(ticketId + ' · ' + fmt(minutes));
   }
   await expect(current.locator('.time-week-total')).toHaveText(
@@ -552,8 +1045,7 @@ try {
   await shot(current, '29b_desktop_month_after_refresh');
   await current
     .getByRole('button', {
-      name: '2026-10-01 ' + fmt(expectedEntries[0]?.minutes ?? 0),
-      exact: true,
+      name: /2026-10-01$/,
     })
     .click();
   await current.getByRole('button', { name: 'Weekly', exact: true }).click();
@@ -567,17 +1059,21 @@ try {
   // Admin correction of another person's entry with explicit reason, preserving original amount.
   await current
     .locator('.time-logs tr')
-    .filter({ hasText: 'Alice' })
-    .first()
+    .filter({ has: current.getByRole('button', { name: 'AIENG-1', exact: true }) })
     .getByRole('button', { name: 'Edit', exact: true })
     .click();
   await expect(current.getByRole('dialog', { name: 'Correct time' })).toBeVisible();
+  await expectDuration(current, 'Duration', firstMinutes);
   await shot(current, '29e_cross_author_correction_empty');
   await current.getByLabel('Correction reason').fill('Synthetic QA correction; unchanged duration');
   await shot(current, '29f_cross_author_correction_filled');
   await current.getByRole('button', { name: 'Save correction' }).click();
   await expect(current.getByRole('dialog', { name: 'Correct time' })).toHaveCount(0);
   await shot(current, '29g_cross_author_correction_saved');
+  const afterCorrection = await raw(context, '/api/ops/time.report', 'POST', {}, ai.slug);
+  expect(
+    afterCorrection.logs.find((l: { ticket: string }) => l.ticket === 'AIENG-1')?.minutes,
+  ).toBe(firstMinutes);
   await open(alice, url(learning, ai, 'time'), 'Time tracking');
   await alice.getByRole('button', { name: 'My effort', exact: true }).click();
   await expect(alice.getByRole('heading', { name: 'My effort', exact: true })).toBeVisible();
@@ -649,6 +1145,14 @@ try {
   );
   await shot(current, '45_mobile_month_seeded');
   await current.getByRole('button', { name: 'Add time', exact: true }).click();
+  const mobileDuration = durationGroup(current, 'Duration');
+  await expect(mobileDuration.getByRole('combobox', { name: 'Hours', exact: true })).toBeVisible();
+  await expect(
+    mobileDuration.getByRole('combobox', { name: 'Minutes', exact: true }),
+  ).toBeVisible();
+  expect(await current.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
   await shot(current, '46_mobile_add_time');
   await current.getByRole('button', { name: 'Cancel', exact: true }).click();
   mark('Cold handler persisted org data; responsive widths and dark mode screenshots');
@@ -686,6 +1190,60 @@ try {
   await expect(aliceRow.getByText('MANAGER', { exact: true })).toBeVisible();
   await shot(current, '47c_mobile_edit_role_saved');
 
+  await brainReadOnly(alice, url(learning, ai, 'brain'));
+  expect(fixture.github.files(fixture.repo)[notePath]).toBe(noteText);
+  const seedArchiveCard = async (title: string, to: 'blocked' | 'in_review') => {
+    const { ticket } = await raw(context, '/api/ops/ticket.create', 'POST', { title }, ai.slug);
+    if (to === 'in_review')
+      await raw(
+        context,
+        '/api/ops/ticket.move',
+        'POST',
+        { id: ticket.id, to: 'in_progress' },
+        ai.slug,
+      );
+    await raw(context, '/api/ops/ticket.move', 'POST', { id: ticket.id, to }, ai.slug);
+    return ticket.id as string;
+  };
+  const archiveBlock = await seedArchiveCard('Archive QA blocked ticket', 'blocked');
+  const archiveReview = await seedArchiveCard('Archive QA review ticket', 'in_review');
+  const showNeeds = async (p: Page, old = false) => {
+    await p.goto('about:blank');
+    await p.goto(
+      origin +
+        (old ? '/?project=' + encodeURIComponent(ai.slug) + '#/needs' : url(learning, ai, 'needs')),
+    );
+    await expect(p.locator('#needs-blockers').locator('..')).toContainText(archiveBlock);
+    await expect(p.locator('#needs-reviews').locator('..')).toContainText(archiveReview);
+  };
+  await showNeeds(alice);
+  await expect(
+    alice.getByRole('button', { name: 'Add status note', exact: true }).first(),
+  ).toBeVisible();
+  await expect(alice.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  await expect(alice.getByRole('link', { name: 'Changes and checks', exact: true })).toHaveCount(0);
+  for (const scope of [api(learning, ai), '/api/workspaces/' + learning.id]) {
+    await raw(context, scope, 'PATCH', { archived: true });
+    for (const p of [alice, current]) {
+      await showNeeds(p, p === alice);
+      await expect(p.locator('.needs button,.needs textarea')).toHaveCount(0);
+      await expect(
+        p.locator('.needs').getByRole('link', { name: 'Changes and checks', exact: true }),
+      ).toHaveCount(0);
+    }
+    await brainReadOnly(alice, url(learning, ai, 'brain'));
+    await raw(context, scope, 'PATCH', { archived: false });
+  }
+  await showNeeds(current);
+  await expect(current.getByRole('button', { name: 'Approve', exact: true }).first()).toBeVisible();
+  await showNeeds(alice);
+  await expect(
+    alice.getByRole('button', { name: 'Add status note', exact: true }).first(),
+  ).toBeVisible();
+  mark(
+    'Archived project and workspace manager can read Needs and Brain without mutations; restore reinstates only eligible moderation and replies',
+  );
+  await open(current, url(learning, ai, 'members'), 'Project people');
   await open(alice, url(learning, ai, 'members'), 'Project people');
   const aliceManagerRow = roster(alice, 'alice');
   await expect(aliceManagerRow).toBeVisible();
