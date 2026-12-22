@@ -9,8 +9,8 @@ import {
   LockIcon,
   MenuIcon,
   MoonIcon,
+  PersonIcon,
   ReviewIcon,
-  RunsIcon,
   SettingsIcon,
   SunIcon,
 } from '../../icons.js';
@@ -18,9 +18,11 @@ import { applyTheme, readTheme } from '../../lib/theme.js';
 import { Account } from './account.js';
 import { AdminScreen } from './admin.js';
 import {
+  isScopeUnavailable,
   type Me,
   type OrganizationResponse,
   useResource,
+  type WaitingMe,
   type WorkspaceCard,
   workspaceApi,
   workspaceHref,
@@ -28,7 +30,8 @@ import {
 import { Workspaces } from './catalog.js';
 import { Effort } from './effort.js';
 import { Members } from './members.js';
-import { Heading } from './parts.js';
+import { Heading, Load } from './parts.js';
+import { takeOrganizationIdleReason } from './session-idle.js';
 
 export function segments(hash = location.hash) {
   return (
@@ -53,7 +56,7 @@ export function isNativeProjectRoute(hash: string) {
 const navigation = [
   { name: 'Overview', href: '/#/organization', icon: HomeIcon, admin: true },
   { name: 'Workspaces', href: '/#/workspaces', icon: FolderIcon, admin: false },
-  { name: 'People', href: '/#/organization/people', icon: RunsIcon, admin: true },
+  { name: 'People', href: '/#/organization/people', icon: PersonIcon, admin: true },
   { name: 'Teams', href: '/#/organization/teams', icon: ClaraIcon, admin: true },
   { name: 'Access', href: '/#/organization/access', icon: LockIcon, admin: true },
   { name: 'Effort', href: '/#/organization/effort', icon: ActivityIcon, admin: true },
@@ -99,15 +102,12 @@ function Nav({ me, parts, close }: { me: Me; parts: string[]; close: () => void 
     </nav>
   );
 }
-function ContextBreadcrumb({ parts }: { parts: string[] }) {
-  const wid = parts[0] === 'workspaces' ? parts[1] : undefined;
-  const r = useResource<WorkspaceCard>(wid ? workspaceApi(wid) : undefined);
-  if (!wid) return null;
+function ContextBreadcrumb({ parts, workspace }: { parts: string[]; workspace: WorkspaceCard }) {
   return (
     <nav aria-label="Breadcrumb" class="org-breadcrumb">
       <a href="/#/workspaces">Workspaces</a>
       <span aria-hidden="true">/</span>
-      {r.data ? <a href={workspaceHref(wid)}>{r.data.name}</a> : <span>Workspace</span>}
+      <a href={workspaceHref(workspace.id)}>{workspace.name}</a>
       {parts[2] === 'members' && (
         <>
           <span aria-hidden="true">/</span>
@@ -123,19 +123,68 @@ function ContextBreadcrumb({ parts }: { parts: string[] }) {
     </nav>
   );
 }
-function Body({ parts, me, blockedProject }: { parts: string[]; me: Me; blockedProject: boolean }) {
-  if (blockedProject)
-    return (
-      <Heading
-        title="Project unavailable"
-        description="The project does not exist or you do not have access."
-        actions={
-          <a class="button button-primary" href="/#/workspaces">
-            Back to workspaces
+export type BlockedScope =
+  | { kind: 'workspace' }
+  | { kind: 'project'; workspaceName?: string }
+  | { kind: 'temporary' };
+
+function ScopeDenied({ block }: { block: BlockedScope }) {
+  const workspace = block.kind === 'workspace';
+  const unavailable = block.kind === 'temporary';
+  return (
+    <Heading
+      title={
+        unavailable
+          ? 'Unable to open this page'
+          : workspace
+            ? 'Workspace access denied'
+            : 'Project unavailable'
+      }
+      description={
+        unavailable
+          ? 'Clara could not verify your access. Try again or return home.'
+          : workspace
+            ? 'You don’t have access to this workspace.'
+            : block.workspaceName
+              ? `You don’t have access to this project in ${block.workspaceName}.`
+              : 'The project does not exist or you don’t have access.'
+      }
+      actions={
+        <>
+          {unavailable && <Button onClick={() => location.reload()}>Try again</Button>}
+          <a class="button button-primary" href="/">
+            Return to home page
           </a>
-        }
-      />
-    );
+        </>
+      }
+    />
+  );
+}
+
+function RoutedBody({
+  parts,
+  me,
+  blocked,
+}: {
+  parts: string[];
+  me: Me;
+  blocked?: BlockedScope | undefined;
+}) {
+  const wid = parts[0] === 'workspaces' ? parts[1] : undefined;
+  const r = useResource<WorkspaceCard>(wid && !blocked ? workspaceApi(wid) : undefined);
+  if (blocked) return <ScopeDenied block={blocked} />;
+  if (wid && isScopeUnavailable(r.requestError))
+    return <ScopeDenied block={{ kind: 'workspace' }} />;
+  if (wid && !r.data) return <Load error={r.error} retry={r.retry} />;
+  return (
+    <>
+      {r.data && <ContextBreadcrumb parts={parts} workspace={r.data} />}
+      <Body parts={parts} me={me} />
+    </>
+  );
+}
+
+function Body({ parts, me }: { parts: string[]; me: Me }) {
   if (parts[0] === 'organization') return <AdminScreen me={me} parts={parts} />;
   if (parts[0] === 'account') return <Account me={me} />;
   const wid = parts[0] === 'workspaces' ? parts[1] : undefined;
@@ -154,6 +203,7 @@ function Body({ parts, me, blockedProject }: { parts: string[]; me: Me; blockedP
 }
 function SignIn({ response }: { response: Extract<OrganizationResponse, { ok: false }> }) {
   const signedOut = response.error.code === 'NOT_SIGNED_IN';
+  const [sessionEnded] = useState(takeOrganizationIdleReason);
   return (
     <main class="screen">
       <div class="screen-box">
@@ -162,11 +212,15 @@ function SignIn({ response }: { response: Extract<OrganizationResponse, { ok: fa
         </div>
         <h1 class="screen-title">{signedOut ? 'Sign in to Clara' : 'Access unavailable'}</h1>
         <p class="screen-text">
-          {signedOut ? 'A private workspace for your projects and team.' : response.error.message}
+          {signedOut
+            ? sessionEnded
+              ? 'Your session ended. Sign in again to continue.'
+              : 'A private workspace for your projects and team.'
+            : response.error.message}
         </p>
         <p class="screen-text screen-quiet">
           {signedOut
-            ? 'Sign in with your invited GitHub account. If you need access, contact your administrator.'
+            ? 'Sign in with GitHub. Your Clara administrator controls which projects you can open.'
             : response.error.hint || 'Contact your administrator if you need access.'}
         </p>
         {signedOut ? (
@@ -191,19 +245,70 @@ function SignIn({ response }: { response: Extract<OrganizationResponse, { ok: fa
     </main>
   );
 }
+function WaitingForAccess({ me }: { me: WaitingMe }) {
+  const [error, setError] = useState('');
+  const denied = segments()[0] === 'workspaces' && !!segments()[1];
+  async function logout() {
+    setError('');
+    try {
+      const r = await fetch('/api/auth/logout', { method: 'POST', cache: 'no-store' });
+      if (!r.ok) throw Error('Could not sign out. Try again.');
+      location.assign('/');
+    } catch {
+      setError('Could not sign out. Try again.');
+    }
+  }
+  return (
+    <main class="screen">
+      <div class="screen-box">
+        <div class="org-login-mark">
+          <ClaraIcon size={32} />
+        </div>
+        <h1 class="screen-title">
+          {denied ? 'Workspace access denied' : 'No projects assigned yet'}
+        </h1>
+        <p class="screen-text">
+          {denied
+            ? 'You don’t have access to this workspace.'
+            : `You’re signed in as @${me.githubLogin}, but no project has been assigned to you.`}
+        </p>
+        <p class="screen-text screen-quiet">
+          Ask your Clara administrator to add your GitHub username and grant you project access,
+          then refresh.
+        </p>
+        <div class="org-actions">
+          {denied ? (
+            <a class="button button-primary" href="/">
+              Return to home page
+            </a>
+          ) : (
+            <Button kind="primary" onClick={() => location.reload()}>
+              Refresh access
+            </Button>
+          )}
+          <Button kind="secondary" onClick={() => void logout()}>
+            Sign out
+          </Button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    </main>
+  );
+}
+
 export function Portal({
   initial,
-  blockedProject = false,
+  blockedScope,
 }: {
   initial: OrganizationResponse;
-  blockedProject?: boolean;
+  blockedScope?: BlockedScope;
 }) {
   const [parts, setParts] = useState(() => segments());
   const [hash, setHash] = useState(location.hash);
   const [theme, setTheme] = useState(() => readTheme(storage()));
   const [menu, setMenu] = useState(false),
     [logoutError, setLogoutError] = useState('');
-  const [blocked, setBlocked] = useState(blockedProject);
+  const [blocked, setBlocked] = useState(blockedScope);
   useEffect(() => {
     applyTheme(theme, document.documentElement, storage());
   }, [theme]);
@@ -215,15 +320,17 @@ export function Portal({
       }
       setParts(segments());
       setHash(location.hash);
-      setBlocked(false);
+      setBlocked(undefined);
       setMenu(false);
       document.getElementById('clara-main')?.focus();
     };
     window.addEventListener('hashchange', change);
-    if (!location.hash && initial.ok) history.replaceState(history.state, '', '/#/workspaces');
+    if (!location.hash && initial.ok && initial.value.onboardingStatus !== 'WAITING')
+      history.replaceState(history.state, '', '/#/workspaces');
     return () => window.removeEventListener('hashchange', change);
   }, [initial.ok]);
   if (!initial.ok) return <SignIn response={initial} />;
+  if (initial.value.onboardingStatus === 'WAITING') return <WaitingForAccess me={initial.value} />;
   const me = initial.value;
   const close = () => setMenu(false);
   const logout = async () => {
@@ -304,8 +411,7 @@ export function Portal({
           <span class="org-muted">{me.organization.name}</span>
         </header>
         <main id="clara-main" tabIndex={-1} class="org-content">
-          <ContextBreadcrumb parts={parts} />
-          <Body key={hash} parts={parts} me={me} blockedProject={blocked} />
+          <RoutedBody key={hash} parts={parts} me={me} blocked={blocked} />
         </main>
       </div>
       <Dialog open={menu} label="Navigation" class="sheet" onClose={close}>
