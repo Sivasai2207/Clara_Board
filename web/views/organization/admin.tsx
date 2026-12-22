@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { AuditEvent, Grant } from '../../../library/organization/types.js';
-import { hm } from '../../../library/time/model.js';
+import { hm, validDate } from '../../../library/time/model.js';
 import { Dialog } from '../../components/dialog.js';
 import { Button, EmptyState } from '../../components/ui.js';
 import {
@@ -884,7 +884,7 @@ export function Teams({ id }: { id?: string }) {
                 'Person',
                 'Reporting affiliation',
                 'Effective from',
-                'Effective through',
+                'First inactive date',
                 'Action',
               ]}
               rows={
@@ -905,7 +905,8 @@ export function Teams({ id }: { id?: string }) {
                           fields: [
                             {
                               id: 'effectiveTo',
-                              label: 'Effective through',
+                              label: 'First inactive date',
+                              hint: `Choose a date after ${m.from}. Membership ends before that day.`,
                               type: 'date',
                               initial: currentDate(),
                               required: true,
@@ -916,7 +917,12 @@ export function Teams({ id }: { id?: string }) {
                           submit: mutation(
                             org + '/teams/' + encode(id ?? '') + '/members/' + encode(m.userId),
                             'DELETE',
-                            (v) => ({ effectiveTo: v.effectiveTo }),
+                            (v) => {
+                              const to = v.effectiveTo ?? '';
+                              if (!validDate(to) || to <= m.from)
+                                throw new Error(`The first inactive date must be after ${m.from}.`);
+                              return { effectiveTo: to, expectedFrom: m.from };
+                            },
                           ),
                         })
                       }

@@ -51,6 +51,7 @@ export interface RosterMember {
   actor?: string;
 }
 export interface Roster {
+  total: number;
   members: RosterMember[];
   canGrant: boolean;
   canGrantManager: boolean;
