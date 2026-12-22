@@ -1,6 +1,6 @@
 # Organization administration API (Clara v1.3 extension)
 
-Organization mode is a private, invite-only single-organization deployment. The stable
+Organization mode is a single-organization deployment with private workspaces. First verified GitHub sign-in registers an unassigned ordinary user. Administrators grant workspace and project access explicitly. The stable
 GitHub numeric ID identifies an account; a change in GitHub login does not change the
 membership. The storage app's credentials never go to a browser or an employee.
 

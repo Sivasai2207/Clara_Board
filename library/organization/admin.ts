@@ -109,10 +109,15 @@ export const inviteSchema = z.strictObject({
   role: z.enum(['USER', 'ADMIN']).default('USER'),
   projectIds: z.array(idSchema).max(100).default([]),
   workspaceIds: z.array(idSchema).max(100).default([]),
+  requireNew: z.boolean().default(false),
 });
 export const editUserSchema = z.strictObject({
   role: z.enum(['USER', 'ADMIN']).optional(),
   status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),
+  revision: z.string().min(1).max(256).optional(),
+  projectAccess: z
+    .strictObject({ add: z.array(idSchema).max(100), remove: z.array(idSchema).max(100) })
+    .optional(),
 });
 export const grantSchema = z.strictObject({ role: z.enum(['MEMBER', 'MANAGER']) });
 export const revokeSchema = z.strictObject({ cascade: z.boolean().default(false) });
@@ -128,6 +133,10 @@ export const settingsSchema = z.strictObject({
   timezone: tzSchema.optional(),
 });
 const now = (env: Env) => env.clock.now().toISOString();
+const pendingInvite = (u: OrgUser, at: string) =>
+  u.status === 'INVITED' && !!u.inviteExpires && u.inviteExpires > at;
+const canSetDirectGrant = (u: OrgUser, actor: OrgUser, at: string) =>
+  u.status === 'ACTIVE' || (isAdmin(actor) && pendingInvite(u, at));
 
 export function lookupUser(s: OrgSnapshot, id: string): OrgUser {
   return s.manifest.users.find((u) => u.id === id) ?? missing();
@@ -355,20 +364,17 @@ export function inviteUser(
   input: z.infer<typeof inviteSchema>,
 ) {
   requireAdmin(u);
-  if (input.role === 'ADMIN' && u.role !== 'OWNER')
-    return forbidden('Only the owner may invite administrators.');
   if (!/^[1-9][0-9]{0,19}$/.test(identity.id) || !loginSchema.safeParse(identity.login).success)
     return invalid('GitHub did not return a valid account identity.');
   const existing = s.manifest.users.find((x) => x.githubId === identity.id);
+  if (existing && input.requireNew)
+    return conflict('Account already exists. Open Organization People to manage or renew it.');
   const canReinvite =
     existing &&
     existing.inviteExpires !== undefined &&
     (existing.status === 'SUSPENDED' ||
       (existing.status === 'INVITED' && existing.inviteExpires <= now(env)));
-  if (
-    existing &&
-    (!canReinvite || existing.role === 'OWNER' || (existing.role === 'ADMIN' && u.role !== 'OWNER'))
-  )
+  if (existing && (!canReinvite || protectedPerson(s, u, existing)))
     return conflict(
       'This GitHub identity already has an account. Manage its existing invitation or role.',
     );
@@ -418,6 +424,61 @@ export function inviteUser(
     });
   return { result: target };
 }
+function protectedPerson(s: OrgSnapshot, actor: OrgUser, target: OrgUser): boolean {
+  return target.id === s.manifest.ownerId || target.role === 'OWNER' || target.id === actor.id;
+}
+
+export function personAccess(s: OrgSnapshot, actor: OrgUser, target: OrgUser, env: Env) {
+  const editable = isAdmin(actor) && !protectedPerson(s, actor, target);
+  const canSetDirect = canSetDirectGrant(target, actor, now(env));
+  const grants = s.manifest.grants.filter((g) => g.userId === target.id);
+  const direct = new Map(
+    grants.filter((g) => g.scope === 'project').map((g) => [g.scopeId, g.role]),
+  );
+  const managed = new Set(
+    grants.filter((g) => g.scope === 'workspace' && g.role === 'MANAGER').map((g) => g.scopeId),
+  );
+  const workspaces = new Map(s.manifest.workspaces.map((w) => [w.id, w]));
+  const projectAccess = projects(s)
+    .map((p) => {
+      const workspace = workspaces.get(p.workspaceId);
+      const archived = p.archived || !!workspace?.archived;
+      const directRole = direct.get(p.id) ?? null;
+      const workspaceInherited = managed.has(p.workspaceId);
+      return {
+        id: p.id,
+        name: p.name,
+        key: p.key,
+        workspaceId: p.workspaceId,
+        workspaceName: workspace?.name ?? 'Workspace',
+        archived,
+        directRole,
+        workspaceInherited,
+        accessSource:
+          target.role !== 'USER'
+            ? ('ORGANIZATION' as const)
+            : workspaceInherited
+              ? ('WORKSPACE' as const)
+              : null,
+        effective: canProject(s, target, p.id),
+        canAddDirect: editable && canSetDirect && !archived && directRole === null,
+        canRemoveDirect: editable && directRole !== null,
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.workspaceName.localeCompare(b.workspaceName) ||
+        a.name.localeCompare(b.name) ||
+        a.id.localeCompare(b.id),
+    );
+  return {
+    revision: s.revision,
+    canEditRole: editable,
+    canEditProjectAccess: editable,
+    projectAccess,
+  };
+}
+
 export function editUser(
   s: OrgSnapshot,
   u: OrgUser,
@@ -427,10 +488,12 @@ export function editUser(
 ) {
   requireAdmin(u);
   const target = lookupUser(s, id);
-  if (target.role === 'OWNER' || target.id === u.id)
-    return forbidden('The owner and your own organization role are protected.');
-  if ((target.role === 'ADMIN' || input.role !== undefined) && u.role !== 'OWNER')
-    return forbidden('Only the owner may change administrator roles.');
+  if (protectedPerson(s, u, target))
+    return forbidden('The super admin and your own organization account are protected.');
+  if (input.projectAccess && input.revision === undefined)
+    return invalid('Refresh the account before changing project access.');
+  if (input.revision !== undefined && input.revision !== s.revision)
+    return conflict('Organization access changed. Close the editor and reload the latest access.');
   if (target.status === 'INVITED' && input.status === 'ACTIVE')
     return forbidden('The invited GitHub identity must sign in to activate.');
   if (
@@ -439,9 +502,41 @@ export function editUser(
     input.status === 'ACTIVE'
   )
     return forbidden('The account has not verified the invitation.');
-  if (input.role !== undefined) target.role = input.role;
-  if (input.status !== undefined) target.status = input.status;
-  target.authVersion++;
+  const role = input.role ?? target.role;
+  const status = input.status ?? target.status;
+  const { add, remove } = input.projectAccess ?? { add: [], remove: [] };
+  const removed = new Set(remove);
+  if (new Set([...add, ...remove]).size !== add.length + remove.length)
+    return invalid('Each project may appear only once per access change.');
+  const catalog = new Map(projects(s).map((p) => [p.id, p]));
+  for (const pid of [...add, ...remove]) if (!catalog.has(pid)) return missing();
+  if (add.length && !canSetDirectGrant({ ...target, status }, u, now(env)))
+    return forbidden('Choose an active user or renew the invitation in Organization People.');
+  for (const pid of add) {
+    const p = catalog.get(pid) ?? missing();
+    if (p.archived || findWorkspace(s, p.workspaceId).archived)
+      return forbidden('Cannot assign archived scopes.');
+  }
+
+  if (role !== target.role || status !== target.status) target.authVersion++;
+  target.role = role;
+  target.status = status;
+  if (removed.size)
+    s.manifest.grants = s.manifest.grants.filter(
+      (g) => !(g.userId === id && g.scope === 'project' && removed.has(g.scopeId)),
+    );
+  for (const pid of add)
+    if (
+      !s.manifest.grants.some((g) => g.userId === id && g.scope === 'project' && g.scopeId === pid)
+    )
+      s.manifest.grants.push({
+        userId: id,
+        scope: 'project',
+        scopeId: pid,
+        role: 'MEMBER',
+        createdAt: now(env),
+        grantedBy: u.id,
+      });
   // Suspension ends existing delegated credentials; reactivation never revives an old bearer.
   for (const c of s.manifest.credentials)
     if (
@@ -455,8 +550,7 @@ export function editUser(
 export function revokeInvite(s: OrgSnapshot, u: OrgUser, id: string) {
   requireAdmin(u);
   const target = lookupUser(s, id);
-  if (target.role === 'OWNER' || (target.role === 'ADMIN' && u.role !== 'OWNER'))
-    return forbidden();
+  if (protectedPerson(s, u, target)) return forbidden();
   if (target.status !== 'INVITED') return conflict('Only pending invitations can be revoked.');
   target.status = 'SUSPENDED';
   target.authVersion++;
@@ -472,6 +566,30 @@ export function mayGrant(s: OrgSnapshot, u: OrgUser, scope: 'workspace' | 'proje
   scopeProject(s, u, p.workspaceId, id);
   return !p.archived && !findWorkspace(s, p.workspaceId).archived && manageProject(s, u, id);
 }
+function managesGrantScope(s: OrgSnapshot, u: OrgUser, scope: 'workspace' | 'project', id: string) {
+  return scope === 'workspace' ? manageWorkspace(s, u, id) : manageProject(s, u, id);
+}
+
+function grantTargetDenial(s: OrgSnapshot, u: OrgUser, target: OrgUser): string | undefined {
+  if (target.id === s.manifest.ownerId || target.role === 'OWNER')
+    return 'The super admin account is protected.';
+  if (!isAdmin(u)) {
+    if (target.role !== 'USER') return 'You do not have permission to do this.';
+    if (target.id === u.id) return 'A manager cannot modify their own grant.';
+  }
+  return undefined;
+}
+
+function managerGrantDenial(
+  u: OrgUser,
+  oldRole: ScopedRole | undefined,
+  newRole: ScopedRole | null,
+): string | undefined {
+  if ((oldRole === 'MANAGER' || newRole === 'MANAGER') && !isAdmin(u))
+    return 'Only an organization administrator may modify manager grants.';
+  return undefined;
+}
+
 export function changeGrant(
   s: OrgSnapshot,
   u: OrgUser,
@@ -483,21 +601,19 @@ export function changeGrant(
   cascade = false,
 ) {
   if (role === null) {
-    if (!(scope === 'workspace' ? manageWorkspace(s, u, id) : manageProject(s, u, id)))
-      return forbidden();
+    if (!managesGrantScope(s, u, scope, id)) return forbidden();
   } else if (!mayGrant(s, u, scope, id)) return forbidden();
   const target = lookupUser(s, uid);
   // Global administrators have inherited access and cannot be modified through scoped grants by scoped managers.
-  if (target.role !== 'USER' && !isAdmin(u)) return forbidden();
-  if (target.id === u.id && !isAdmin(u))
-    return forbidden('A manager cannot modify their own grant.');
-  if (role !== null && target.status !== 'ACTIVE' && !(isAdmin(u) && target.status === 'INVITED'))
-    return forbidden('Choose an active organization user.');
+  const targetDenial = grantTargetDenial(s, u, target);
+  if (targetDenial) return forbidden(targetDenial);
+  if (role !== null && !canSetDirectGrant(target, u, now(env)))
+    return forbidden('Choose an active user or renew the invitation in Organization People.');
   const old = s.manifest.grants.find(
     (g) => g.scope === scope && g.scopeId === id && g.userId === uid,
   );
-  if ((role === 'MANAGER' || old?.role === 'MANAGER') && !isAdmin(u))
-    return forbidden('Only an organization administrator may modify manager grants.');
+  const managerDenial = managerGrantDenial(u, old?.role, role);
+  if (managerDenial) return forbidden(managerDenial);
   if (role === null) {
     // Workspace revocation is direct only unless explicitly requested and confirmed.
     if (scope === 'workspace' && cascade) {
@@ -537,29 +653,53 @@ export function changeGrant(
   return { result: { scope, scopeId: id, userId: uid, role } };
 }
 
-export function rosterView(s: OrgSnapshot, u: OrgUser, scope: 'workspace' | 'project', id: string) {
+export function rosterView(
+  s: OrgSnapshot,
+  u: OrgUser,
+  scope: 'workspace' | 'project',
+  id: string,
+  env: Env,
+) {
+  const at = now(env);
   const canGrant = mayGrant(s, u, scope, id);
-  const ownOnly = scope === 'workspace' && !manageWorkspace(s, u, id);
+  const managesScope = managesGrantScope(s, u, scope, id);
+  const ownOnly = scope === 'workspace' && !managesScope;
   const list = (ownOnly ? [u] : s.manifest.users).filter(
     (p) =>
-      p.status === 'ACTIVE' &&
-      (scope === 'workspace' ? canWorkspace(s, p, id) : canProject(s, p, id)),
+      (p.status === 'ACTIVE' &&
+        (scope === 'workspace' ? canWorkspace(s, p, id) : canProject(s, p, id))) ||
+      (p.status === 'INVITED' &&
+        scope === 'project' &&
+        isAdmin(u) &&
+        s.manifest.grants.some((g) => g.scope === scope && g.scopeId === id && g.userId === p.id)),
   );
   const members = list.map((p) => {
     const grant = s.manifest.grants.find(
       (g) => g.scope === scope && g.scopeId === id && g.userId === p.id,
     );
-    const inherited =
+    const inheritsProjectAccess =
       scope === 'project' && manageWorkspace(s, p, s.manifest.projectWorkspaces[id] ?? '');
+    const canManageDirect =
+      !!grant && !grantTargetDenial(s, u, p) && !managerGrantDenial(u, grant.role, null);
+    const alternateRole = grant?.role === 'MANAGER' ? 'MEMBER' : 'MANAGER';
     return {
       id: p.id,
       name: p.name,
       login: p.login,
       actor: actorId(p),
-      role: isAdmin(p) ? p.role : inherited ? 'MANAGER' : (grant?.role ?? 'MEMBER'),
+      role: isAdmin(p) ? p.role : inheritsProjectAccess ? 'MANAGER' : (grant?.role ?? 'MEMBER'),
+      directRole: grant?.role ?? null,
       access: grant ? 'DIRECT' : 'INHERITED',
-      inherited: inherited || isAdmin(p),
+      inherited: !grant || inheritsProjectAccess || isAdmin(p),
+      canEditDirectRole:
+        canGrant &&
+        canManageDirect &&
+        canSetDirectGrant(p, u, at) &&
+        !managerGrantDenial(u, grant?.role, alternateRole),
+      canRemoveDirectAccess: managesScope && canManageDirect,
       status: p.status,
+      inviteExpired: p.status === 'INVITED' && !pendingInvite(p, at),
+      effective: p.status === 'ACTIVE',
     };
   });
   return { members, canGrant, canGrantManager: canGrant && isAdmin(u) };
@@ -570,14 +710,16 @@ export function candidates(
   scope: 'workspace' | 'project',
   id: string,
   login: string,
+  env: Env,
 ) {
+  const at = now(env);
   if (!mayGrant(s, u, scope, id)) return forbidden();
   return s.manifest.users
     .filter(
       (p) =>
-        p.status === 'ACTIVE' &&
+        (p.status === 'ACTIVE' || (scope === 'project' && isAdmin(u) && pendingInvite(p, at))) &&
         p.login.toLowerCase() === login.toLowerCase() &&
-        (isAdmin(u) || (p.role === 'USER' && p.id !== u.id)),
+        !grantTargetDenial(s, u, p),
     )
     .map((p) => ({ id: p.id, name: p.name, login: p.login }));
 }

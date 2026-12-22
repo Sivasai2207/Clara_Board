@@ -156,7 +156,7 @@ const auth = async (p: Page, who: string) => {
   await p.getByRole('link', { name: 'Sign in with GitHub' }).click();
   await expect(
     p.getByRole('heading', {
-      name: who === 'dana' ? 'No projects assigned yet' : 'Workspaces',
+      name: 'Workspaces',
       exact: true,
     }),
   ).toBeVisible({
@@ -249,6 +249,43 @@ try {
   mark('Owner created two independent workspaces and projects using UI');
   await open(current, '/#/organization/people', 'People');
   await shot(current, '08_people_directory');
+
+  // Seed enough synthetic members in the local GitHub fixture to exercise real server pagination.
+  const manifestPath = 'organization/manifest.json';
+  const manifestBeforePaging = fixture.github.files(fixture.repo)[manifestPath];
+  if (!manifestBeforePaging) throw Error('Missing test organization manifest');
+  const directory = JSON.parse(manifestBeforePaging) as typeof fixture.manifest;
+  directory.users.push(
+    ...Array.from({ length: 51 }, (_, n) => ({
+      id: crypto.randomUUID(),
+      githubId: String(10_000 + n),
+      login: 'pager-' + n,
+      name: 'Directory person ' + n,
+      role: n === 50 ? ('ADMIN' as const) : ('USER' as const),
+      status: n === 50 ? ('INVITED' as const) : ('ACTIVE' as const),
+      createdAt: directory.createdAt,
+      authVersion: 1,
+    })),
+  );
+  fixture.github.push(fixture.repo, { [manifestPath]: JSON.stringify(directory) });
+  await current.reload();
+  await expect(current.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
+  for (const filter of ['Search people', 'Status', 'Role']) {
+    const control = current.getByLabel(filter, { exact: true });
+    await current.getByRole('button', { name: 'Next page', exact: true }).click();
+    await expect(current.getByText('Page 2', { exact: true })).toBeVisible();
+    if (filter === 'Search people') await control.fill('pager-50');
+    else await control.selectOption(filter === 'Status' ? 'INVITED' : 'ADMIN');
+    await expect(current.getByText('Page 1', { exact: true })).toBeVisible();
+    await expect(current.getByText('@pager-50', { exact: true })).toBeVisible();
+    if (filter === 'Search people') await control.fill('');
+    else await control.selectOption('');
+    await expect(current.getByRole('button', { name: 'Next page', exact: true })).toBeEnabled();
+  }
+  fixture.github.push(fixture.repo, { [manifestPath]: manifestBeforePaging });
+  await current.reload();
+  await expect(current.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
+  mark('People directory filters reset pagination instead of hiding matching accounts');
   const peopleIcon = current
     .getByRole('navigation', { name: 'Organization navigation' })
     .getByRole('link', { name: 'People', exact: true })
@@ -267,37 +304,47 @@ try {
   await expect(linkDialog.getByLabel('Clara sign-in link')).toHaveValue(origin + '/');
   await expect(linkDialog).toContainText('the link does not grant workspace or project access');
   await linkDialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await current.getByRole('button', { name: 'Add user', exact: true }).click();
+  await shot(current, '08c_org_add_user_empty');
+  await current.getByLabel('GitHub username').fill('directory-invite');
+  await expect(current.getByLabel('Initial project (optional)')).toHaveCount(0);
+  await shot(current, '08d_org_add_user_before_submit');
+  const directoryInvite = current.getByRole('dialog', { name: 'Add user' });
+  await directoryInvite.getByRole('button', { name: 'Add user', exact: true }).click();
+  await expect(directoryInvite).toHaveCount(0);
+  await expect(linkDialog.getByLabel('Clara sign-in link')).toHaveValue(origin + '/');
+  await shot(current, '08e_org_add_user_share_link_after_submit');
+  await linkDialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(current.getByRole('row').filter({ hasText: '@directory-invite' })).toContainText(
+    'INVITED',
+  );
   await auth(dana, 'dana');
   await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toHaveCount(0);
-  await shot(dana, '08b_mobile_first_signin_before_add');
-  await dana.reload();
-  await expect(dana.getByRole('heading', { name: 'No projects assigned yet' })).toBeVisible();
-  await current.getByRole('button', { name: 'Add user', exact: true }).click();
-  await shot(current, '09_add_user_empty');
-  await current.getByLabel('GitHub username').fill('dana');
-  await expect(current.getByLabel('Initial project (optional)')).toHaveCount(0);
-  await shot(current, '10_add_user_before_submit');
-  const add = current.getByRole('dialog', { name: 'Add user' });
-  await add.getByRole('button', { name: 'Add user', exact: true }).click();
-  await expect(add).toHaveCount(0);
-  await expect(linkDialog.getByLabel('Clara sign-in link')).toHaveValue(origin + '/');
-  await shot(current, '11_add_user_share_link_after_submit');
-  await linkDialog.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(current.getByText('@dana', { exact: true })).toBeVisible();
-  await dana.getByRole('button', { name: 'Refresh access' }).click();
-  await expect(dana.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible();
   await expect(dana.getByText('No projects assigned yet', { exact: true })).toBeVisible();
-  await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toHaveCount(0);
-  await shot(dana, '11b_mobile_added_no_grants');
+  await expect(dana.getByRole('link', { name: 'People', exact: true })).toHaveCount(0);
+  await shot(dana, '08b_mobile_first_signin_unassigned');
+  await current.reload();
+  await current.getByLabel('Search people', { exact: true }).fill('dana');
+  const danaDirectory = current.getByRole('row').filter({ hasText: '@dana' });
+  await expect(danaDirectory).toHaveCount(1);
+  await expect(danaDirectory.getByText('ACTIVE', { exact: true })).toBeVisible();
+  await expect(danaDirectory.getByText('USER', { exact: true })).toBeVisible();
+  await expect(danaDirectory.getByRole('cell', { name: '0', exact: true })).toBeVisible();
+  await shot(current, '09_org_directory_automatically_registered_user');
   await open(dana, '/#/account', 'My account');
   await expect(dana.getByRole('heading', { name: 'Recent sign-ins' })).toBeVisible();
-  await expect(dana.getByText('Invitation accepted', { exact: true })).toBeVisible();
+  await expect(dana.getByText('Signed in', { exact: true }).first()).toBeVisible();
   await shot(dana, '11c_mobile_account_signin_history');
   await open(dana, '/#/workspaces', 'Workspaces');
   await expect(dana.getByText('No projects assigned yet', { exact: true })).toBeVisible();
   await grant(learning, ai, 'dana', '11d');
   await dana.getByRole('button', { name: 'Refresh access' }).click();
   await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toBeVisible();
+  await expect(dana.getByRole('link', { name: 'Personal', exact: true })).toHaveCount(0);
+  await shot(dana, '11e_same_session_refreshed_with_granted_project');
+  mark(
+    'First GitHub sign-in creates an unassigned Person, then refresh shows the explicit project grant without reauthentication',
+  );
   await open(current, '/#/organization/people', 'People');
   await current
     .locator('tr')
@@ -305,7 +352,7 @@ try {
     .getByRole('link', { name: 'Manage' })
     .click();
   await expect(current.getByRole('heading', { name: 'Alice', exact: true })).toBeVisible();
-  await current.getByRole('button', { name: 'Manage access' }).click();
+  await current.getByRole('button', { name: 'Grant access', exact: true }).click();
   await shot(current, '12_org_grant_empty');
   await current.getByLabel('Workspace or project').selectOption(api(learning, ai));
   await shot(current, '13_org_grant_filled');
@@ -314,7 +361,9 @@ try {
     .getByRole('button', { name: 'Grant access' })
     .click();
   await expect(current.getByRole('dialog', { name: 'Grant access' })).toHaveCount(0);
-  await expect(current.getByText('Learning / AI Engineer', { exact: true })).toBeVisible();
+  await expect(
+    current.getByRole('link', { name: 'Learning / AI Engineer', exact: true }),
+  ).toBeVisible();
   await shot(current, '14_org_grant_saved');
   await grant(personal, maya, 'alice', '15');
   mark('Invitation and both central and project People grant flows confirmed');
@@ -332,7 +381,6 @@ try {
   await expect(returnHome).toHaveAttribute('href', '/');
   await returnHome.click();
   await expect(dana.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible();
-  await danaContext.close();
   const chenContext = await browser.newContext({
     ignoreHTTPSErrors: true,
     viewport: { width: 1440, height: 1000 },
@@ -604,16 +652,241 @@ try {
   await shot(current, '46_mobile_add_time');
   await current.getByRole('button', { name: 'Cancel', exact: true }).click();
   mark('Cold handler persisted org data; responsive widths and dark mode screenshots');
+  // Exercise the actual roster controls; fixture-only requests establish independent access.
+  const roster = (page: Page, login: string) =>
+    page.getByRole('row').filter({ has: page.getByText('@' + login, { exact: true }) });
+  const editRole = (row: ReturnType<typeof roster>) =>
+    row.getByRole('button', { name: 'Edit role', exact: true });
+  const removeMember = (row: ReturnType<typeof roster>) =>
+    row.getByRole('button', { name: 'Remove from project', exact: true });
+  await open(current, url(learning, ai, 'members'), 'Project people');
+  const aliceRow = roster(current, 'alice');
+  const ownerRow = roster(current, 'owner');
+  const roleDialog = current.getByRole('dialog');
+  await expect(ownerRow).toBeVisible();
+  await expect(editRole(ownerRow)).toHaveCount(0);
+  await expect(removeMember(ownerRow)).toHaveCount(0);
+  await current.setViewportSize({ width: 1440, height: 1000 });
+  await shot(current, '47_desktop_project_roster');
+  await current.setViewportSize({ width: 390, height: 844 });
+  expect(await current.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+  await shot(current, '47a_mobile_project_roster');
+  await editRole(aliceRow).click();
+  await expect(roleDialog.getByLabel('Role', { exact: true })).toHaveValue('MEMBER');
+  await roleDialog.getByLabel('Role', { exact: true }).selectOption('MANAGER');
+  await shot(current, '47b_mobile_edit_role_before_submission');
+  await roleDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await editRole(aliceRow).click();
+  await expect(roleDialog.getByLabel('Role', { exact: true })).toHaveValue('MEMBER');
+  await roleDialog.getByLabel('Role', { exact: true }).selectOption('MANAGER');
+  await roleDialog.getByRole('button', { name: 'Save role', exact: true }).click();
+  await expect(roleDialog).toHaveCount(0);
+  await expect(aliceRow.getByText('MANAGER', { exact: true })).toBeVisible();
+  await shot(current, '47c_mobile_edit_role_saved');
+
+  await open(alice, url(learning, ai, 'members'), 'Project people');
+  const aliceManagerRow = roster(alice, 'alice');
+  await expect(aliceManagerRow).toBeVisible();
+  await expect(removeMember(aliceManagerRow)).toHaveCount(0);
+  await expect(editRole(aliceManagerRow)).toHaveCount(0);
+  await expect(removeMember(roster(alice, 'dana'))).toBeVisible();
+  await expect(editRole(roster(alice, 'dana'))).toHaveCount(0);
+  const projectRoster = await raw(context, api(learning, ai) + '/members');
+  const danaId = projectRoster.members.find(
+    (member: { login: string }) => member.login === 'dana',
+  )?.id;
+  const aliceActor = projectRoster.members.find(
+    (member: { login: string }) => member.login === 'alice',
+  )?.actor;
+  expect(danaId).toBeTruthy();
+  expect(aliceActor).toBeTruthy();
+  await raw(context, api(learning, ai) + '/members/' + danaId, 'PUT', {
+    role: 'MANAGER',
+  });
+  await alice.reload();
+  await expect(roster(alice, 'dana').getByText('MANAGER', { exact: true })).toBeVisible();
+  await expect(removeMember(roster(alice, 'dana'))).toHaveCount(0);
+  await raw(context, api(learning, ai) + '/members/' + danaId, 'PUT', { role: 'MEMBER' });
+  await raw(context, '/api/workspaces/' + learning.id + '/members/' + danaId, 'PUT', {
+    role: 'MANAGER',
+  });
+  await current.reload();
+  const danaRow = roster(current, 'dana');
+  await expect(danaRow.getByText('MANAGER', { exact: true })).toBeVisible();
+  await editRole(danaRow).click();
+  await expect(roleDialog.getByLabel('Role', { exact: true })).toHaveValue('MEMBER');
+  await roleDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await removeMember(danaRow).click();
+  await roleDialog.getByRole('button', { name: 'Remove access', exact: true }).click();
+  await expect(roleDialog).toHaveCount(0);
+  await expect(danaRow.getByText('From workspace role', { exact: true })).toBeVisible();
+  await expect(removeMember(danaRow)).toHaveCount(0);
+  await open(dana, url(learning, ai, 'board'), 'Board');
+  await danaContext.close();
+  mark(
+    'Project People edits direct roles, cancels changes, protects owner/manager roles, and preserves inherited access',
+  );
+
+  await raw(
+    context,
+    '/api/ops/ticket.assign',
+    'POST',
+    { id: 'AIENG-1', assignee: aliceActor },
+    ai.slug,
+  );
+  const getTicket = () => raw(context, '/api/ops/ticket.get', 'POST', { id: 'AIENG-1' }, ai.slug);
+  const originalTicket = await getTicket();
+  expect(originalTicket.ticket.assignee).toBe(aliceActor);
   // Revocation while Alice has project open: a new native read must not retain stale board.
   await open(alice, url(learning, ai, 'board'), 'Board');
-  await raw(context, api(learning, ai) + '/members/' + fixture.aliceId, 'DELETE', {});
+  await removeMember(aliceRow).click();
+  await roleDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(removeMember(aliceRow)).toBeVisible();
+  await expect(alice.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+  await removeMember(aliceRow).click();
+  await shot(current, '47d_mobile_remove_before_submission');
+  await roleDialog.getByRole('button', { name: 'Remove access', exact: true }).click();
+  await expect(aliceRow).toHaveCount(0);
+  await shot(current, '47e_mobile_remove_confirmed');
   await expect(alice.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible({
     timeout: 30000,
   });
   await shot(alice, '47_revoked_user_returned_to_chooser');
   await open(alice, url(learning, ai, 'board'), 'Workspace access denied');
   await shot(alice, '48_revoked_deep_link_denied');
-  mark('Revoked access closes project on fresh stream and denies direct deep link');
+  await open(alice, url(personal, maya, 'board'), 'Board');
+  const remainingTicket = await getTicket();
+  expect(remainingTicket.ticket.assignee).toBe(aliceActor);
+  const retainedEffort = await raw(context, '/api/organization/effort?month=2026-10&groupBy=team');
+  expect(retainedEffort.totalMinutes).toBe(totalMinutes);
+  expect(retainedEffort.items).toEqual(report.items);
+  mark(
+    'Confirmed removal closes project, denies its deep link, and retains other access, assignments, and time',
+  );
+  const editAccess = current.getByRole('button', { name: 'Edit access', exact: true });
+  const accessDialog = current.getByRole('dialog', { name: 'Edit access', exact: true });
+  await open(current, '/#/organization/people', 'People');
+  await roster(current, 'alice').getByRole('link', { name: 'Manage' }).click();
+  await expect(current.getByRole('heading', { name: 'Alice', exact: true })).toBeVisible();
+  await current.setViewportSize({ width: 1440, height: 1000 });
+  await expect(editAccess).toBeVisible();
+  await editAccess.click();
+  await expect(accessDialog.getByLabel('Organization role')).toHaveValue('USER');
+  const openProjects = async () => {
+    if (!(await accessDialog.getByLabel('Search projects').isVisible())) {
+      await accessDialog.locator('summary').filter({ hasText: 'Projects' }).click();
+    }
+  };
+  await openProjects();
+  const aiAccess = accessDialog.getByRole('checkbox', { name: 'Learning / AI Engineer' });
+  const mayaAccess = accessDialog.getByRole('checkbox', { name: 'Personal / Maya AI' });
+  await expect(aiAccess).not.toBeChecked();
+  await expect(mayaAccess).toBeChecked();
+  await shot(current, '50_desktop_org_access_editor');
+  await accessDialog.getByLabel('Search projects').fill('Maya');
+  await expect(aiAccess).toHaveCount(0);
+  await expect(mayaAccess).toBeChecked();
+  await accessDialog.getByLabel('Search projects').clear();
+  await aiAccess.check();
+  await mayaAccess.uncheck();
+  await accessDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await editAccess.click();
+  await openProjects();
+  await expect(aiAccess).not.toBeChecked();
+  await expect(mayaAccess).toBeChecked();
+
+  await current.setViewportSize({ width: 390, height: 844 });
+  expect(await current.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+  await accessDialog.getByLabel('Organization role').selectOption('ADMIN');
+  await shot(current, '51_mobile_org_access_before_submit');
+  await accessDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(accessDialog).toHaveCount(0);
+  expect((await aliceContext.request.get(origin + '/api/organization/users')).status()).toBe(401);
+  await aliceContext.clearCookies();
+  await auth(alice, 'alice');
+  await open(alice, '/#/organization/people', 'People');
+  await roster(alice, 'owner').getByRole('link', { name: 'Manage' }).click();
+  await expect(alice.getByRole('heading', { name: 'Sai Owner', exact: true })).toBeVisible();
+  await expect(alice.getByRole('button', { name: 'Edit access', exact: true })).toHaveCount(0);
+
+  await current.reload();
+  await editAccess.click();
+  await expect(accessDialog.getByLabel('Organization role')).toHaveValue('ADMIN');
+  await accessDialog.getByLabel('Organization role').selectOption('USER');
+  await openProjects();
+  await aiAccess.check();
+  await mayaAccess.uncheck();
+  await shot(current, '52_mobile_org_role_and_grants_before_submit');
+  await accessDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(accessDialog).toHaveCount(0);
+  await current.reload();
+  await editAccess.click();
+  await openProjects();
+  await expect(accessDialog.getByLabel('Organization role')).toHaveValue('USER');
+  await expect(aiAccess).toBeChecked();
+  await expect(mayaAccess).not.toBeChecked();
+  await shot(current, '53_mobile_org_access_persisted');
+  await accessDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect((await aliceContext.request.get(origin + '/api/organization/users')).status()).toBe(401);
+  await aliceContext.clearCookies();
+  await auth(alice, 'alice');
+  await expect(alice.getByRole('link', { name: 'AI Engineer', exact: true })).toBeVisible();
+  await alice.goto(origin + '/?proof=after-demotion' + url(learning, ai, 'board').slice(1));
+  await expect(alice.getByRole('heading', { name: 'Board', exact: true }).first()).toBeVisible({
+    timeout: 20000,
+  });
+  await open(alice, url(personal, maya, 'board'), 'Workspace access denied');
+  expect((await getTicket()).ticket.assignee).toBe(aliceActor);
+  const effortAfterAccessEdit = await raw(
+    context,
+    '/api/organization/effort?month=2026-10&groupBy=team',
+  );
+  expect(effortAfterAccessEdit.items).toEqual(report.items);
+  mark(
+    'Organization access editor lists and filters all projects, cancels, persists, grants/revokes, and preserves prior time',
+  );
+  await open(current, url(learning, ai, 'members'), 'Project people');
+  await current.getByRole('button', { name: 'Add people', exact: true }).click();
+  const projectAdd = current.getByRole('dialog', { name: 'Add people' });
+  await projectAdd.getByLabel('GitHub login').fill('outsider');
+  await projectAdd.getByRole('button', { name: 'Find account', exact: true }).click();
+  await expect(projectAdd.getByRole('button', { name: 'Invite and grant access' })).toBeVisible();
+  await shot(current, '54_mobile_project_invite_before_submit');
+  await projectAdd.getByRole('button', { name: 'Invite and grant access' }).click();
+  await expect(projectAdd).toHaveCount(0);
+  const invitedRoster = roster(current, 'outsider');
+  await expect(invitedRoster).toBeVisible();
+  const shareInvite = current.getByRole('region', { name: 'Share the sign-in link' });
+  const signin = shareInvite.getByLabel('Clara sign-in link');
+  await expect(signin).toHaveValue(origin + '/');
+  await expect(signin).not.toBeEditable();
+  await expect(shareInvite.getByRole('button', { name: 'Copy sign-in link' })).toBeVisible();
+  await shot(current, '55_mobile_project_invite_pending');
+  await open(current, '/#/organization/people', 'People');
+  const outsiderDirectoryRow = roster(current, 'outsider');
+  await expect(outsiderDirectoryRow.getByText('INVITED', { exact: true })).toBeVisible();
+  await shot(current, '56_mobile_organization_directory_pending_invite');
+  await open(current, url(learning, ai, 'members'), 'Project people');
+  await invitedRoster.getByRole('link', { name: 'Manage user', exact: true }).click();
+  await editAccess.click();
+  await expect(accessDialog).toBeVisible();
+  await accessDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const outsiderContext = await browser.newContext({ ignoreHTTPSErrors: true });
+  const outsider = await outsiderContext.newPage();
+  attach(outsider);
+  await auth(outsider, 'outsider');
+  await open(current, '/#/organization/people', 'People');
+  await expect(outsiderDirectoryRow.getByText('ACTIVE', { exact: true })).toBeVisible();
+  await shot(current, '57_mobile_organization_directory_after_activation');
+
+  await open(outsider, url(learning, ai, 'board'), 'Board');
+  await open(outsider, url(personal, maya, 'board'), 'Workspace access denied');
+  await outsiderContext.close();
+  mark('Project People invites a new GitHub user and grants only that project after sign-in');
   expect(errors).toEqual([]);
   writeFileSync(
     join(out, 'browser-results.json'),

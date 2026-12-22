@@ -11,17 +11,17 @@ Node 22 typecheck, lint, build and generated-doc checks passed. 125 targeted tes
 - [ ] People uses a person/group icon on desktop and mobile, not the run/play icon.
 - [ ] As owner/admin, open People → **Add user**. Enter a valid GitHub username for an account that has never used Clara. Clara resolves it to the immutable numeric GitHub ID, rejects invalid or duplicate accounts, and does not grant any workspace or project rights by default. Existing role restrictions remain in force.
 - [ ] Copy the sign-in link and open it in a separate browser session. It points to the same Clara environment, contains no credential, and does not grant access if forwarded. No invitation email or GitHub notification is sent and no repository membership is added; the owner shares the link.
-- [ ] A new GitHub identity can sign in first and see a clear waiting screen with no organization data or projects. Test that direct API and board navigation do not disclose private data. Merely signing in does not create an organization member or a repository write.
-- [ ] Add that exact GitHub account while it is waiting. Refresh once to finish onboarding. With no grants, the signed-in member still sees no projects. Explicitly grant access to one project; refresh and verify that project appears and sibling projects remain absent.
+- [ ] A new, verified GitHub identity signs in as an active, unassigned user and appears exactly once in Organization → People. Verify projects and administrator features stay inaccessible, including through direct URLs and APIs.
+- [ ] Grant that exact GitHub account access to one project in Organization → People. The user refreshes access in the same session and sees only the assigned project. An administrator may still invite someone before their first sign-in.
 - [ ] Verify a forwarded link, a different GitHub account, an expired invitation, a revoked invitation, and a suspended user never gain access. Test username rename against the same numeric GitHub ID. Verify withdrawing a grant takes effect on refresh and API calls.
 - [ ] Attempt to open an unassigned workspace and a made-up ID. Display a plain denial and **Return to home** to the base URL. Use the workspace name only when the browser already has an authorized name; never reveal guessed/private workspace names in the response.
-- [ ] Verify mobile navigation, accessible labels and keyboard use for the People menu, Add user, copy link, waiting screen, access denial and home navigation.
+- [ ] Verify mobile navigation, accessible labels and keyboard use for the People menu, Add user, copy link, empty workspace screen, access denial and home navigation.
 
 ## Sessions and history
 
 - [ ] Account shows recent successful GitHub sign-ins for the current user only, newest first, with no IP addresses, tokens or secret values. Verify empty and pre-upgrade history states. Confirm the existing audit trail still records successful sign-ins and invitation acceptance.
 - [ ] Confirm one hour of inactivity requires fresh GitHub OAuth; background polling, idle tabs and refresh requests alone do not extend it. Check 59 minutes, exact expiry, active use, expiry across tabs/reload, and absolute session duration. GitHub may recognize an existing GitHub session rather than prompting for a password; Clara still requires a fresh OAuth flow.
-- [ ] Logout, suspension and auth-version revocation still invalidate access. An expired or waiting-only session cannot read, write, issue MCP keys, or use the active-session keepalive.
+- [ ] Logout, suspension and auth-version revocation still invalidate access. Expired and suspended invitations cannot be bypassed by public registration. Old waiting-only sessions must sign in again unless completing a valid invitation. Automatic registration reserves 50 account slots for invitations; returning members can still sign in.
 - [ ] Confirm same-origin session-change requests, no cross-origin credential renewal, no token in URLs, and graceful reauthentication from a deep link.
 
 ## Regression and promotion

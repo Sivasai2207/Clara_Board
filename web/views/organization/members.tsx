@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { Dialog } from '../../components/dialog.js';
 import { Button, EmptyState, Field } from '../../components/ui.js';
 import { type Candidate, encode, orgRequest, type Roster, useResource } from './api.js';
@@ -18,11 +18,15 @@ export function Members({
   title,
   description,
   workspace = false,
+  orgAdmin = false,
+  scopeId,
 }: {
   base: string;
   title: string;
   description?: string;
   workspace?: boolean;
+  orgAdmin?: boolean;
+  scopeId?: string;
 }) {
   const [refresh, setRefresh] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -32,34 +36,58 @@ export function Members({
   const [login, setLogin] = useState('');
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [chosen, setChosen] = useState<Candidate>();
+  const [newUser, setNewUser] = useState('');
+  const lookupSequence = useRef(0);
   const [role, setRole] = useState('MEMBER');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [shareInvite, setShareInvite] = useState(false);
+  const [copyNotice, setCopyNotice] = useState('');
+  const signInLink = new URL('/', location.origin).href;
+  async function copyInviteLink() {
+    try {
+      await navigator.clipboard.writeText(signInLink);
+      setCopyNotice('Link copied.');
+    } catch {
+      setCopyNotice('Copy the link from the field below.');
+    }
+  }
   const [spec, setSpec] = useState<FormSpec>();
   const close = () => {
     if (!busy) {
+      lookupSequence.current++;
       setAdd(false);
       setLogin('');
       setCandidates([]);
       setChosen(undefined);
+      setNewUser('');
       setRole('MEMBER');
       setError('');
     }
   };
   const find = async () => {
-    if (!login.trim()) return;
+    if (busy || !login.trim()) return;
+    const enteredLogin = login.trim();
+    const seq = ++lookupSequence.current;
     setBusy(true);
     setError('');
     setChosen(undefined);
+    setNewUser('');
     setCandidates([]);
     try {
       const result = await orgRequest<Candidate[]>(
-        base + '/member-candidates?login=' + encode(login.trim()),
+        base + '/member-candidates?login=' + encode(enteredLogin),
       );
+      if (seq !== lookupSequence.current) return;
       setCandidates(result);
       if (result.length === 1) setChosen(result[0]);
-      if (!result.length) setError('No active organization account matches that GitHub login.');
+      if (!result.length) {
+        if (orgAdmin && scopeId) {
+          setRole('MEMBER');
+          setNewUser(enteredLogin);
+        } else setError('No active organization account matches that GitHub login.');
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Lookup failed.');
     } finally {
@@ -67,16 +95,31 @@ export function Members({
     }
   };
   const save = async () => {
-    if (!chosen) return;
+    if (!chosen && !(newUser && orgAdmin && scopeId)) return;
     setBusy(true);
     setError('');
     try {
-      await orgRequest(base + '/members/' + encode(chosen.id), 'PUT', { role });
-      setNotice('Access granted.');
+      setShareInvite(false);
+      setCopyNotice('');
+      if (chosen) {
+        await orgRequest(base + '/members/' + encode(chosen.id), 'PUT', { role });
+        setNotice('Access granted.');
+      } else if (newUser && orgAdmin && scopeId) {
+        await orgRequest('/api/organization/users', 'POST', {
+          githubLogin: newUser,
+          role: 'USER',
+          requireNew: true,
+          projectIds: workspace ? [] : [scopeId],
+          workspaceIds: workspace ? [scopeId] : [],
+        });
+        setNotice('User added. Access activates at their first GitHub sign-in.');
+        setShareInvite(true);
+      }
       setAdd(false);
       setLogin('');
       setCandidates([]);
       setChosen(undefined);
+      setNewUser('');
       setRole('MEMBER');
       setRefresh((n) => n + 1);
     } catch (e) {
@@ -85,6 +128,7 @@ export function Members({
       setBusy(false);
     }
   };
+  const place = workspace ? 'workspace' : 'project';
   const rows =
     r.data?.members.filter((m) =>
       [m.name, m.login, m.role, m.access].join(' ').toLowerCase().includes(search.toLowerCase()),
@@ -107,6 +151,16 @@ export function Members({
           {notice}
         </p>
       )}
+      {shareInvite && (
+        <section class="org-surface" aria-label="Share the sign-in link">
+          <p>Share this link with the invited person. It does not grant access by itself.</p>
+          <Field id="scope-sign-in-link" label="Clara sign-in link">
+            <input id="scope-sign-in-link" class="input" value={signInLink} readOnly />
+          </Field>
+          <Button onClick={() => void copyInviteLink()}>Copy sign-in link</Button>
+          {copyNotice && <p role="status">{copyNotice}</p>}
+        </section>
+      )}
       {!r.data ? (
         <Load error={r.error} retry={r.retry} />
       ) : (
@@ -115,66 +169,117 @@ export function Members({
             <h2>{workspace ? 'Workspace access' : 'Project roster'}</h2>
             <Search value={search} onChange={setSearch} label="Search members" />
           </div>
+          {r.data.canGrant && (
+            <p class="org-muted">
+              Use the actions beside each direct member to edit their role or remove access.
+              Inherited access is managed where it was granted.
+            </p>
+          )}
           <Table
             heads={['Person', 'Role', 'Access source', 'Status', 'Actions']}
-            rows={rows.map((m) => [
-              <Person name={m.name} login={m.login} />,
-              <Badge>{m.role}</Badge>,
-              m.access === 'INHERITED' ? 'Inherited' : 'Direct',
-              <Badge>{m.status}</Badge>,
-              r.data?.canGrant &&
-              m.access === 'DIRECT' &&
-              ['MEMBER', 'MANAGER'].includes(m.role) ? (
-                <div class="org-actions">
-                  {r.data?.canGrantManager && (
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        setSpec({
-                          title: 'Change access role',
-                          description: `Change ${m.name}'s direct membership.`,
-                          fields: [
-                            {
-                              id: 'role',
-                              label: 'Role',
-                              initial: m.role,
-                              options: [
-                                { value: 'MEMBER', label: 'Member' },
-                                { value: 'MANAGER', label: 'Manager' },
-                              ],
-                            },
-                          ],
-                          submit: mutation(base + '/members/' + encode(m.id), 'PUT', (v) => ({
-                            role: v.role,
-                          })),
-                        })
-                      }
-                    >
-                      Change role
-                    </Button>
+            rows={rows.map((m) => {
+              const global = m.role === 'OWNER' || m.role === 'ADMIN';
+              const source = global
+                ? 'From organization role'
+                : m.access === 'DIRECT'
+                  ? m.inherited
+                    ? 'Direct + inherited'
+                    : 'Direct'
+                  : workspace
+                    ? 'From project access'
+                    : 'From workspace role';
+              const editRole = r.data?.canGrantManager && m.canEditDirectRole && m.directRole;
+              const memberUrl = base + '/members/' + encode(m.id);
+              return [
+                <Person name={m.name} login={m.login} />,
+                <div>
+                  <Badge>{m.role}</Badge>
+                  {!global && m.directRole && m.directRole !== m.role && (
+                    <p class="org-muted">Direct role: {m.directRole}</p>
                   )}
-                  <Button
-                    size="sm"
-                    kind="danger"
-                    onClick={() =>
-                      setSpec({
-                        title: 'Remove direct access',
-                        description: `Remove ${m.name}'s direct membership? Existing assignments, history and logged time remain. Inherited access or separate project grants can still apply.`,
-                        fields: [],
-                        danger: true,
-                        label: 'Remove access',
-                        submit: mutation(base + '/members/' + encode(m.id), 'DELETE', () => ({})),
-                      })
-                    }
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ) : (
-                <span class="org-muted">—</span>
-              ),
-            ])}
-            empty={search ? 'No matching members' : 'No direct memberships'}
+                </div>,
+                source,
+                <Badge>{m.inviteExpired ? 'Invitation expired' : m.status}</Badge>,
+                editRole || m.canRemoveDirectAccess || (orgAdmin && m.role !== 'OWNER') ? (
+                  <div class="org-actions">
+                    {editRole && (
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          setSpec({
+                            title: 'Edit direct role',
+                            description: m.inherited
+                              ? 'Change ' +
+                                m.name +
+                                "'s direct role. Their inherited access will not change."
+                              : 'Change ' + m.name + "'s role in this " + place + '.',
+                            label: 'Save role',
+                            fields: [
+                              {
+                                id: 'role',
+                                label: 'Role',
+                                initial: editRole,
+                                options: [
+                                  { value: 'MEMBER', label: 'Member' },
+                                  { value: 'MANAGER', label: 'Manager' },
+                                ],
+                              },
+                            ],
+                            submit: mutation(memberUrl, 'PUT', (v) => ({ role: v.role })),
+                          })
+                        }
+                      >
+                        Edit role
+                      </Button>
+                    )}
+                    {m.canRemoveDirectAccess && (
+                      <Button
+                        size="sm"
+                        kind="danger"
+                        onClick={() =>
+                          setSpec({
+                            title: 'Remove from ' + place,
+                            description: m.inherited
+                              ? 'Remove ' +
+                                m.name +
+                                "'s direct access? Their inherited access, assignments, history and logged time will remain."
+                              : 'Remove ' +
+                                m.name +
+                                "'s direct access to this " +
+                                place +
+                                '? Existing assignments, history and logged time will remain. Separate grants may still apply.',
+                            fields: [],
+                            danger: true,
+                            label: 'Remove access',
+                            submit: mutation(memberUrl, 'DELETE', () => ({})),
+                          })
+                        }
+                      >
+                        Remove from {place}
+                      </Button>
+                    )}
+                    {orgAdmin && m.role !== 'OWNER' && (
+                      <a
+                        class="button button-secondary"
+                        href={'/#/organization/people/' + encode(m.id)}
+                        title="Manage organization role and all project access"
+                      >
+                        Manage user
+                      </a>
+                    )}
+                  </div>
+                ) : (
+                  <span class="org-muted">
+                    {global
+                      ? 'Managed in organization People'
+                      : m.access !== 'DIRECT'
+                        ? 'Managed at the source'
+                        : 'No permission to change this grant'}
+                  </span>
+                ),
+              ];
+            })}
+            empty={search ? 'No matching members' : 'No people have access'}
           />
           <div class="org-actions">
             <Button
@@ -206,24 +311,31 @@ export function Members({
             <Button disabled={busy} onClick={close}>
               Cancel
             </Button>
-            <Button kind="primary" disabled={busy || !chosen} onClick={() => void save()}>
-              {busy ? 'Working…' : 'Grant access'}
+            <Button
+              kind="primary"
+              disabled={busy || (!chosen && !newUser)}
+              onClick={() => void save()}
+            >
+              {busy ? 'Working…' : newUser ? 'Invite and grant access' : 'Grant access'}
             </Button>
           </>
         }
       >
         <p class="org-muted">
-          Find an existing active user by their exact GitHub login. This grants access only to the
-          current {workspace ? 'workspace' : 'project'}.
+          Find a user by their exact GitHub username. Access applies only to this {place}.
+          {orgAdmin && ' You can also invite a new account if no match exists.'}
         </p>
         <Field id="org-member-login" label="GitHub login">
           <input
             id="org-member-login"
             class="input"
             value={login}
+            disabled={busy}
             onInput={(e) => {
+              lookupSequence.current++;
               setLogin(e.currentTarget.value);
               setChosen(undefined);
+              setNewUser('');
               setCandidates([]);
               setError('');
             }}
@@ -243,6 +355,12 @@ export function Members({
             <Person name={c.name} login={c.login} />
           </label>
         ))}
+        {newUser && (
+          <p class="org-muted">
+            No matching organization user. Invite this GitHub account as a user and grant Member
+            access to this {place} only. Share the Clara sign-in link separately.
+          </p>
+        )}
         {chosen && (
           <Field
             id="org-member-role"

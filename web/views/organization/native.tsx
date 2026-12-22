@@ -9,6 +9,8 @@ export function NativePeople() {
     <div class="org-native-page">
       <Members
         base={projectApi(current.workspaceId, current.projectId)}
+        orgAdmin={current.admin}
+        scopeId={current.projectId}
         title="Project people"
         description={current.projectName + ' · Direct and inherited access'}
       />

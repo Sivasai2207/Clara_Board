@@ -517,10 +517,11 @@ describe('v1.3 project-scoped MCP credentials at the HTTP boundary', () => {
       expect([401, 404]).toContain((await f.rpc(issued.token)).status);
     }
   });
-  it('only owner can revoke another admin token; admin may revoke ordinary users, user cannot touch another', async () => {
+  it('organization admins can manage peer and member credentials, but not owner credentials', async () => {
     const f = await fixture(),
       member = await f.issue(f.alice),
-      admin = await f.issue(f.admin);
+      admin = await f.issue(f.admin),
+      protectedCredential = await f.issue(f.owner);
     const revoke = (by: OrgUser, who: OrgUser, id: string) =>
       f.call(`/api/organization/users/${who.id}/mcp-credentials/${id}/revoke`, by, 'POST');
     const list = (by: OrgUser, target: OrgUser) =>
@@ -534,8 +535,20 @@ describe('v1.3 project-scoped MCP credentials at the HTTP boundary', () => {
     expect((await f.call(`${account}/${member.credential.id}`, f.bob, 'DELETE')).status).toBe(404);
     expect((await revoke(f.admin, f.alice, member.credential.id)).status).toBe(200);
     expect((await revoke(f.alice, f.admin, admin.credential.id)).status).toBe(404);
-    expect((await revoke(f.owner, f.admin, admin.credential.id)).status).toBe(200);
+    expect((await list(f.admin, f.owner)).status).toBe(404);
+    expect((await revoke(f.admin, f.owner, protectedCredential.credential.id)).status).toBe(404);
+    expect((await f.rpc(protectedCredential.token)).status).toBe(200);
+    await f.mutate((manifest) => {
+      const peer = manifest.users.find((user) => user.id === f.bob.id);
+      if (!peer) throw Error('missing peer fixture');
+      peer.role = 'ADMIN';
+    });
+    expect((await list(f.bob, f.admin)).status).toBe(200);
+    expect((await revoke(f.bob, f.admin, admin.credential.id)).status).toBe(200);
     expect((await f.rpc(admin.token)).status).toBe(401);
+    expect(
+      (await f.call(`${account}/${protectedCredential.credential.id}`, f.owner, 'DELETE')).status,
+    ).toBe(200);
   });
   it('direct calls to every omitted legacy tool are rejected, even with every offered write scope', async () => {
     const f = await fixture(),

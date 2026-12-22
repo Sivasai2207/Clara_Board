@@ -10,19 +10,38 @@ export interface OrgSigned {
 }
 export const denied = () =>
   fail('NO_ACCESS', 'This account cannot access Clara.', 'Ask an administrator.');
+// Keep the last 50 of the manifest's 500 account slots available for administrator invitations.
+const AUTO_REGISTRATION_LIMIT = 450;
+export const registrationFull =
+  'Automatic registration is full. Ask an administrator for an invitation.';
 export async function acceptIdentity(
   store: OrgStore,
   identity: GithubIdentity,
-  requireInvitation = false,
+  mode: 'existing' | 'oauth' | 'invitation' = 'existing',
 ): Promise<OrgUser> {
   for (let n = 0; n < 3; n++) {
-    const s = await store.snapshot(),
-      u = s.manifest.users.find((x) => x.githubId === identity.id);
+    const s = await store.snapshot();
     const now = store.env.clock.now().toISOString();
+    let u = s.manifest.users.find((x) => x.githubId === identity.id);
+    if (!u) {
+      if (mode !== 'oauth') throw denied();
+      if (s.manifest.users.length >= AUTO_REGISTRATION_LIMIT)
+        throw fail('NO_ACCESS', registrationFull, 'Ask an administrator.');
+      u = {
+        id: crypto.randomUUID(),
+        githubId: identity.id,
+        login: identity.login,
+        name: identity.name,
+        role: 'USER',
+        status: 'ACTIVE',
+        authVersion: 1,
+        createdAt: now,
+      };
+      s.manifest.users.push(u);
+    }
     if (
-      !u ||
       u.status === 'SUSPENDED' ||
-      (requireInvitation && u.status !== 'INVITED') ||
+      (mode === 'invitation' && u.status !== 'INVITED') ||
       (u.status === 'INVITED' && (!u.inviteExpires || u.inviteExpires <= now))
     )
       throw denied();

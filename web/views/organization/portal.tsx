@@ -192,6 +192,8 @@ function Body({ parts, me }: { parts: string[]; me: Me }) {
     return (
       <Members
         base={workspaceApi(wid)}
+        orgAdmin={me.admin}
+        scopeId={wid}
         title="Workspace people"
         description="Direct and inherited workspace access."
         workspace
@@ -273,18 +275,23 @@ function WaitingForAccess({ me }: { me: WaitingMe }) {
             : `You’re signed in as @${me.githubLogin}, but no project has been assigned to you.`}
         </p>
         <p class="screen-text screen-quiet">
-          Ask your Clara administrator to add your GitHub username and grant you project access,
-          then refresh.
+          {me.canCompleteOnboarding
+            ? 'Refresh to finish accepting your invitation.'
+            : 'Sign in again to finish registering. Project access is assigned by your Clara administrator.'}
         </p>
         <div class="org-actions">
           {denied ? (
             <a class="button button-primary" href="/">
               Return to home page
             </a>
-          ) : (
+          ) : me.canCompleteOnboarding ? (
             <Button kind="primary" onClick={() => location.reload()}>
               Refresh access
             </Button>
+          ) : (
+            <a class="button button-primary" href="/api/auth/login">
+              Sign in again with GitHub
+            </a>
           )}
           <Button kind="secondary" onClick={() => void logout()}>
             Sign out
