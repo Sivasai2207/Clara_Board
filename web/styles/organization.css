@@ -506,3 +506,14 @@
     justify-self: start;
   }
 }
+.org-project-access-picker > summary {
+  cursor: pointer;
+  padding: var(--clara-space-3) 0;
+}
+.org-project-access-options {
+  display: grid;
+  gap: var(--clara-space-2);
+}
+.org-project-access-options .org-candidate {
+  overflow-wrap: anywhere;
+}
