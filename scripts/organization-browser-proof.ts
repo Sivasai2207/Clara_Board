@@ -11,6 +11,43 @@ import { type BrowserContext, chromium, expect, type Page } from '@playwright/te
 import { hostedHandler } from '../dist/hosted.js';
 import { fakeOrganizationGitHub } from '../test/helpers/fake-organization-github.js';
 
+// Test-only deterministic fixture and independent expected totals (no application aggregators).
+const seed = 0x434c4152;
+let randomState = seed;
+const fixtureDays = Array.from({ length: 31 }, (_, i) => new Date(Date.UTC(2026, 9, i + 1)));
+const expectedEntries = fixtureDays
+  .filter((d) => ![0, 6].includes(d.getUTCDay()))
+  .map((day, i) => {
+    randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
+    const monday = new Date(day);
+    monday.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+    return {
+      date: day.toISOString().slice(0, 10),
+      monday: monday.toISOString().slice(0, 10),
+      ticketId: 'AIENG-' + (i + 1),
+      minutes: 120 + 15 * (randomState % 25),
+    };
+  });
+const sumMinutes = (rows: { minutes: number }[]) => rows.reduce((n, row) => n + row.minutes, 0);
+const totalMinutes = sumMinutes(expectedEntries);
+const teamA = sumMinutes(expectedEntries.slice(0, 12));
+const teamB = sumMinutes(expectedEntries.slice(12));
+const expectedDays = fixtureDays.map((day) => {
+  const date = day.toISOString().slice(0, 10);
+  return { date, minutes: expectedEntries.find((row) => row.date === date)?.minutes ?? 0 };
+});
+const expectedWeeks = [...new Set(expectedEntries.map((row) => row.monday))].map((date) => ({
+  date,
+  minutes: sumMinutes(expectedEntries.filter((row) => row.monday === date)),
+}));
+const fmt = (minutes: number) =>
+  [
+    Math.floor(minutes / 60) ? Math.floor(minutes / 60) + 'h' : '',
+    minutes % 60 ? (minutes % 60) + 'm' : '',
+  ]
+    .filter(Boolean)
+    .join(' ') || '0m';
+
 const out = resolve(process.env.SCREEN_DIR ?? '../v13-proof/organization-ui');
 mkdirSync(out, { recursive: true });
 const cert = mkdtempSync(join(tmpdir(), 'clara-org-tls-'));
@@ -284,11 +321,11 @@ try {
   });
   await shot(current, '18b_person_reporting_team');
 
-  const teamB = await raw(context, '/api/organization/teams', 'POST', {
+  const teamBRecord = await raw(context, '/api/organization/teams', 'POST', {
     name: 'Team B',
     description: 'Synthetic backend team',
   });
-  const bId = teamB.id ?? teamB.team?.id;
+  const bId = teamBRecord.id ?? teamBRecord.team?.id;
   await raw(context, '/api/organization/teams/' + bId + '/members/' + fixture.ownerId, 'POST', {
     from: '2026-10-01',
     primary: true,
@@ -332,7 +369,7 @@ try {
   await expect(alice.getByRole('dialog', { name: 'Log time' })).toBeVisible();
   await shot(alice, '24_worklog_empty');
   await alice.getByLabel('Ticket', { exact: true }).selectOption('AIENG-1');
-  await alice.getByLabel('Duration', { exact: true }).fill('6h');
+  await alice.getByLabel('Duration', { exact: true }).fill(String(expectedEntries[0]?.minutes));
   await alice.getByLabel('Note', { exact: true }).fill('Synthetic exercise only');
   await shot(alice, '25_worklog_filled_before_submit');
   await alice.getByRole('button', { name: 'Save time', exact: true }).click();
@@ -341,10 +378,7 @@ try {
   });
   await shot(alice, '26_worklog_saved');
   mark('Regular user creates and logs a work item; admin creation is hidden');
-  const weekdays = Array.from({ length: 31 }, (_, i) => new Date(Date.UTC(2026, 9, i + 1)))
-    .filter((d) => ![0, 6].includes(d.getUTCDay()))
-    .map((d) => d.toISOString().slice(0, 10));
-  for (const [i, date] of weekdays.entries()) {
+  for (const [i, { date, minutes }] of expectedEntries.entries()) {
     if (i === 0) continue;
     const ctx = i < 12 ? aliceContext : context;
     const ticket = await raw(
@@ -361,7 +395,7 @@ try {
       {
         ticket: ticket.ticket.id,
         date,
-        minutes: 360,
+        minutes,
         note: 'Synthetic work',
         request_id: crypto.randomUUID(),
       },
@@ -372,33 +406,65 @@ try {
   await current.getByLabel('Month', { exact: true }).fill('2026-10');
   await current.getByLabel('Group by').selectOption('team');
   await current.getByRole('button', { name: 'Apply filters' }).click();
-  await expect(current.locator('.org-metrics')).toContainText('132h', { timeout: 20000 });
-  await expect(current.locator('.org-table').first()).toContainText('72h');
-  await expect(current.locator('.org-table').first()).toContainText('60h');
-  await shot(current, '27_organization_team_effort_132h');
+  await expect(current.locator('.org-metrics')).toContainText(fmt(totalMinutes), {
+    timeout: 20000,
+  });
+  await expect(current.locator('.org-table').first()).toContainText(fmt(teamA));
+  await expect(current.locator('.org-table').first()).toContainText(fmt(teamB));
+  await shot(current, '27_organization_team_effort_seeded');
   await current.locator('.org-content').evaluate((el) => (el.scrollTop = el.scrollHeight));
   await shot(current, '27b_effort_daily_weekly_and_items');
   await current.locator('.org-content').evaluate((el) => (el.scrollTop = 0));
   const report = await raw(context, '/api/organization/effort?month=2026-10&groupBy=team');
-  expect(report.totalMinutes).toBe(7920);
+  expect(report.totalMinutes).toBe(totalMinutes);
+  expect(report.days).toEqual(expectedDays);
+  expect(report.weeks).toEqual(expectedWeeks);
+  expect(
+    report.items.map((row: { ticketId: string; minutes: number }) => ({
+      ticketId: row.ticketId,
+      minutes: row.minutes,
+    })),
+  ).toEqual(expectedEntries.map(({ ticketId, minutes }) => ({ ticketId, minutes })));
   expect(report.distinctItems).toBe(22);
   await current.getByRole('link', { name: 'Team A', exact: true }).first().click();
   await expect(current.getByRole('heading', { name: 'Team effort', exact: true })).toBeVisible();
-  await expect(current.locator('.org-metrics')).toContainText('72h');
+  await expect(current.locator('.org-metrics')).toContainText(fmt(teamA));
   await shot(current, '28_team_effort_drilldown');
   await open(current, url(learning, ai, 'time'), 'Time tracking');
   await current.getByRole('button', { name: 'Team effort', exact: true }).click();
   await expect(current.getByRole('heading', { name: 'Team effort', exact: true })).toBeVisible();
   await current.getByLabel('Month', { exact: true }).fill('2026-10');
   await current.getByRole('button', { name: 'Apply filters' }).click();
-  await expect(current.locator('.org-metrics')).toContainText('132h');
+  await expect(current.locator('.org-metrics')).toContainText(fmt(totalMinutes));
   await shot(current, '29_project_team_effort');
   await current.getByRole('button', { name: 'Monthly', exact: true }).click();
   await current.getByLabel('Choose month').fill('2026-10');
   await current.getByLabel('Choose month').blur();
-  await expect(current.locator('.time-kpis')).toContainText('132h');
-  await shot(current, '29b_desktop_month_132h');
+  await expect(current.locator('.time-kpis')).toContainText(fmt(totalMinutes));
+  for (const { date, minutes, ticketId } of expectedEntries) {
+    const day = current.getByRole('button', { name: date + ' ' + fmt(minutes), exact: true });
+    await expect(day).toBeVisible();
+    await expect(day).toContainText(ticketId + ' · ' + fmt(minutes));
+  }
+  await expect(current.locator('.time-week-total')).toHaveText(
+    expectedWeeks.map(({ minutes }) => fmt(minutes)),
+  );
+  await shot(current, '29b_desktop_month_seeded');
+  await current.reload();
+  await current.getByLabel('Choose month').fill('2026-10');
+  await current.getByLabel('Choose month').blur();
+  await expect(current.locator('.time-kpis')).toContainText(fmt(totalMinutes));
+  await shot(current, '29b_desktop_month_after_refresh');
+  await current
+    .getByRole('button', {
+      name: '2026-10-01 ' + fmt(expectedEntries[0]?.minutes ?? 0),
+      exact: true,
+    })
+    .click();
   await current.getByRole('button', { name: 'Weekly', exact: true }).click();
+  await expect(current.locator('.time-week tfoot td').last()).toHaveText(
+    fmt(expectedWeeks[0]?.minutes ?? 0),
+  );
   await shot(current, '29c_desktop_weekly');
   await current.getByRole('button', { name: 'Work logs', exact: true }).click();
   await expect(current.locator('.time-logs')).toBeVisible();
@@ -422,10 +488,12 @@ try {
   await expect(alice.getByRole('heading', { name: 'My effort', exact: true })).toBeVisible();
   await alice.getByLabel('Month', { exact: true }).fill('2026-10');
   await alice.getByRole('button', { name: 'Apply filters' }).click();
-  await expect(alice.locator('.org-metrics')).toContainText('72h');
-  await expect(alice.locator('.org-metrics')).not.toContainText('132h');
+  await expect(alice.locator('.org-metrics')).toContainText(fmt(teamA));
+  await expect(alice.locator('.org-metrics')).not.toContainText(fmt(totalMinutes));
   await shot(alice, '30_user_my_effort_only');
-  mark('Exact 22-item 132h reconciliation; Team A 72h, Team B 60h; own-only user effort');
+  mark(
+    '22 seeded effort entries reconcile at day, Monday week, month, project task and team levels; own-only scope',
+  );
   await open(alice, '/#/account', 'My account');
   await alice.getByRole('button', { name: 'Create credential' }).click();
   await alice.getByLabel('Project', { exact: true }).selectOption(ai.id);
@@ -480,11 +548,11 @@ try {
   await expect(current.getByRole('heading', { name: 'Monthly calendar' })).toBeVisible();
   await current.getByLabel('Choose month').fill('2026-10');
   await current.getByLabel('Choose month').blur();
-  await expect(current.locator('.time-kpis')).toContainText('132h');
+  await expect(current.locator('.time-kpis')).toContainText(fmt(totalMinutes));
   expect(await current.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
     true,
   );
-  await shot(current, '45_mobile_month_132h');
+  await shot(current, '45_mobile_month_seeded');
   await current.getByRole('button', { name: 'Add time', exact: true }).click();
   await shot(current, '46_mobile_add_time');
   await current.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -507,7 +575,15 @@ try {
         checks: marks,
         errors,
         synthetic: true,
-        effort: { minutes: 7920, items: 22, teamA: 4320, teamB: 3600 },
+        effort: {
+          seed,
+          totalMinutes,
+          teamA,
+          teamB,
+          entries: expectedEntries,
+          days: expectedDays,
+          weeks: expectedWeeks,
+        },
       },
       null,
       2,
