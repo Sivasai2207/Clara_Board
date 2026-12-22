@@ -127,8 +127,12 @@ export function organizationHostedApp(options: HostedOptions): Hono {
   const request = options.fetch ?? globalThis.fetch.bind(globalThis);
   const env = options.env ?? systemEnv();
   const now = () => env.clock.now().getTime();
+  // Only static stage codes and HTTP statuses, never request data or raw errors.
+  const diagnose = (stage: string, httpStatus?: number) => {
+    console.warn('[clara organization storage]', stage, httpStatus ?? '');
+  };
   const seal = sealer(options.secret, now),
-    provider = githubIdentityProvider(api, options.repo, config, request, now);
+    provider = githubIdentityProvider(api, options.repo, config, request, now, diagnose);
   const cache = gitHubCache();
   // A request obtains a server-only installation credential, never a person's OAuth token.
   const store = async () =>
@@ -146,7 +150,10 @@ export function organizationHostedApp(options: HostedOptions): Hono {
       config.ownerGithubId,
     );
   const snap = async (st: OrgStore) => {
-    const s = await st.snapshot();
+    const s = await st.snapshot().catch((error: unknown) => {
+      diagnose('SNAPSHOT_UNAVAILABLE');
+      throw error;
+    });
     if (
       s.manifest.users.find((u) => u.id === s.manifest.ownerId)?.githubId !== config.ownerGithubId
     )

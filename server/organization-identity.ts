@@ -23,6 +23,10 @@ const unavailable = () =>
     'Clara could not verify GitHub connectivity.',
     'Verify the private GitHub App installation and try again.',
   );
+const record = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
 const deny = () => fail('NO_ACCESS', 'This account cannot access Clara.', 'Ask an administrator.');
 function identity(value: unknown): GithubIdentity {
   const v = value as { id: unknown; login: unknown; name?: unknown };
@@ -46,6 +50,7 @@ export function githubIdentityProvider(
   options: OrgOptions,
   request: typeof fetch,
   now: () => number = Date.now,
+  diagnose: (stage: string, httpStatus?: number) => void = () => {},
 ) {
   let key: ReturnType<typeof createPrivateKey>;
   try {
@@ -56,6 +61,29 @@ export function githubIdentityProvider(
       'INVALID_INPUT',
       'Invalid GitHub App private key.',
       'Set the private PEM in the host secrets.',
+    );
+  }
+  function rejected(stage: string, httpStatus?: number) {
+    diagnose(stage, httpStatus);
+    return unavailable();
+  }
+  async function parseResponse(response: Response, stage: string) {
+    let value: unknown;
+    try {
+      value = await response.json();
+    } catch {
+      throw rejected(stage);
+    }
+    const result = record(value);
+    if (!result) throw rejected(stage);
+    return result;
+  }
+  function sameRepo(value: Record<string, unknown> | undefined): boolean {
+    return (
+      (typeof value?.id === 'string' || typeof value?.id === 'number') &&
+      String(value.id) === options.repoId &&
+      typeof value.full_name === 'string' &&
+      value.full_name.toLowerCase() === repo.toLowerCase()
     );
   }
   let cached: { token: string; until: number } | undefined;
@@ -82,34 +110,36 @@ export function githubIdentityProvider(
         cache: 'no-store',
       });
     } catch {
-      throw unavailable();
+      throw rejected('TOKEN_NETWORK');
     }
-    if (!res.ok) throw unavailable();
-    const answer = (await res.json()) as {
-      token?: string;
-      expires_at?: string;
-      permissions?: Record<string, string>;
-      repositories?: { full_name: string; id?: number }[];
-    };
-    const until = Date.parse(answer.expires_at ?? '');
+    if (!res.ok) throw rejected('TOKEN_HTTP', res.status);
+    const answer = await parseResponse(res, 'TOKEN_JSON');
+    const issued = answer.token;
+    const until = typeof answer.expires_at === 'string' ? Date.parse(answer.expires_at) : NaN;
+    if (typeof issued !== 'string' || !issued || !Number.isFinite(until) || until <= now() + 60000)
+      throw rejected('TOKEN_VALUE_OR_EXPIRY');
+    const permissions = record(answer.permissions);
     if (
-      typeof answer.token !== 'string' ||
-      !Number.isFinite(until) ||
-      until <= now() + 60000 ||
-      answer.permissions?.contents !== 'write' ||
-      Object.keys(answer.permissions ?? {}).some((p) => p !== 'contents' && p !== 'metadata')
+      permissions?.contents !== 'write' ||
+      permissions.metadata !== 'read' ||
+      Object.keys(permissions).some((p) => p !== 'contents' && p !== 'metadata')
     )
-      throw unavailable();
-    // Repository name is not enough: verify the exact owner/name and require private metadata.
-    if (
-      answer.repositories &&
-      (answer.repositories.length !== 1 ||
-        answer.repositories[0]?.full_name.toLowerCase() !== repo.toLowerCase() ||
-        String(answer.repositories[0]?.id) !== options.repoId)
-    )
-      throw unavailable();
-    cached = { token: answer.token, until };
-    return answer.token;
+      throw rejected('TOKEN_PERMISSIONS');
+    // GitHub may omit repositories when not included in the token response. When
+    // present the list must agree with the single immutable ID requested above.
+    if (answer.repositories !== undefined) {
+      const listed = Array.isArray(answer.repositories)
+        ? record(answer.repositories[0])
+        : undefined;
+      if (
+        !Array.isArray(answer.repositories) ||
+        answer.repositories.length !== 1 ||
+        !sameRepo(listed)
+      )
+        throw rejected('TOKEN_REPOSITORIES');
+    }
+    cached = { token: issued, until };
+    return issued;
   }
   async function token(): Promise<string> {
     if (cached && cached.until > now() + 60000) return cached.token;
@@ -136,19 +166,25 @@ export function githubIdentityProvider(
   return {
     async storageToken() {
       const t = await token();
-      const info = (await get('/repos/' + repo, t)) as {
-        id?: number;
-        private?: boolean;
-        full_name?: string;
-        permissions?: { push?: boolean };
-      };
-      if (
-        info.private !== true ||
-        String(info.id) !== options.repoId ||
-        info.full_name?.toLowerCase() !== repo.toLowerCase() ||
-        info.permissions?.push === false
-      )
-        throw unavailable();
+      let res: Response;
+      try {
+        res = await request(api + '/repos/' + repo, {
+          headers: headers(t),
+          redirect: 'error',
+          cache: 'no-store',
+        });
+      } catch {
+        throw rejected('REPOSITORY_NETWORK');
+      }
+      if (!res.ok) {
+        if (res.status === 401) cached = undefined;
+        throw rejected('REPOSITORY_HTTP', res.status);
+      }
+      const info = await parseResponse(res, 'REPOSITORY_JSON');
+      if (!sameRepo(info)) throw rejected('REPOSITORY_IDENTITY');
+      if (info.private !== true) throw rejected('REPOSITORY_VISIBILITY');
+      // Metadata's permissions.push is a repository-role indicator. Storage
+      // authority comes only from the exact installation token grant above.
       return t;
     },
     async current(oauthToken: string) {
