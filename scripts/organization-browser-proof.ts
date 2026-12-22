@@ -249,6 +249,43 @@ try {
   mark('Owner created two independent workspaces and projects using UI');
   await open(current, '/#/organization/people', 'People');
   await shot(current, '08_people_directory');
+
+  // Seed enough synthetic members in the local GitHub fixture to exercise real server pagination.
+  const manifestPath = 'organization/manifest.json';
+  const manifestBeforePaging = fixture.github.files(fixture.repo)[manifestPath];
+  if (!manifestBeforePaging) throw Error('Missing test organization manifest');
+  const directory = JSON.parse(manifestBeforePaging) as typeof fixture.manifest;
+  directory.users.push(
+    ...Array.from({ length: 51 }, (_, n) => ({
+      id: crypto.randomUUID(),
+      githubId: String(10_000 + n),
+      login: 'pager-' + n,
+      name: 'Directory person ' + n,
+      role: n === 50 ? ('ADMIN' as const) : ('USER' as const),
+      status: n === 50 ? ('INVITED' as const) : ('ACTIVE' as const),
+      createdAt: directory.createdAt,
+      authVersion: 1,
+    })),
+  );
+  fixture.github.push(fixture.repo, { [manifestPath]: JSON.stringify(directory) });
+  await current.reload();
+  await expect(current.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
+  for (const filter of ['Search people', 'Status', 'Role']) {
+    const control = current.getByLabel(filter, { exact: true });
+    await current.getByRole('button', { name: 'Next page', exact: true }).click();
+    await expect(current.getByText('Page 2', { exact: true })).toBeVisible();
+    if (filter === 'Search people') await control.fill('pager-50');
+    else await control.selectOption(filter === 'Status' ? 'INVITED' : 'ADMIN');
+    await expect(current.getByText('Page 1', { exact: true })).toBeVisible();
+    await expect(current.getByText('@pager-50', { exact: true })).toBeVisible();
+    if (filter === 'Search people') await control.fill('');
+    else await control.selectOption('');
+    await expect(current.getByRole('button', { name: 'Next page', exact: true })).toBeEnabled();
+  }
+  fixture.github.push(fixture.repo, { [manifestPath]: manifestBeforePaging });
+  await current.reload();
+  await expect(current.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
+  mark('People directory filters reset pagination instead of hiding matching accounts');
   const peopleIcon = current
     .getByRole('navigation', { name: 'Organization navigation' })
     .getByRole('link', { name: 'People', exact: true })
@@ -787,7 +824,11 @@ try {
   expect((await aliceContext.request.get(origin + '/api/organization/users')).status()).toBe(401);
   await aliceContext.clearCookies();
   await auth(alice, 'alice');
-  await open(alice, url(learning, ai, 'board'), 'Board');
+  await expect(alice.getByRole('link', { name: 'AI Engineer', exact: true })).toBeVisible();
+  await alice.goto(origin + '/?proof=after-demotion' + url(learning, ai, 'board').slice(1));
+  await expect(alice.getByRole('heading', { name: 'Board', exact: true }).first()).toBeVisible({
+    timeout: 20000,
+  });
   await open(alice, url(personal, maya, 'board'), 'Workspace access denied');
   expect((await getTicket()).ticket.assignee).toBe(aliceActor);
   const effortAfterAccessEdit = await raw(
@@ -815,6 +856,11 @@ try {
   await expect(signin).not.toBeEditable();
   await expect(shareInvite.getByRole('button', { name: 'Copy sign-in link' })).toBeVisible();
   await shot(current, '55_mobile_project_invite_pending');
+  await open(current, '/#/organization/people', 'People');
+  const outsiderDirectoryRow = roster(current, 'outsider');
+  await expect(outsiderDirectoryRow.getByText('INVITED', { exact: true })).toBeVisible();
+  await shot(current, '56_mobile_organization_directory_pending_invite');
+  await open(current, url(learning, ai, 'members'), 'Project people');
   await invitedRoster.getByRole('link', { name: 'Manage user', exact: true }).click();
   await editAccess.click();
   await expect(accessDialog).toBeVisible();
@@ -823,6 +869,10 @@ try {
   const outsider = await outsiderContext.newPage();
   attach(outsider);
   await auth(outsider, 'outsider');
+  await open(current, '/#/organization/people', 'People');
+  await expect(outsiderDirectoryRow.getByText('ACTIVE', { exact: true })).toBeVisible();
+  await shot(current, '57_mobile_organization_directory_after_activation');
+
   await open(outsider, url(learning, ai, 'board'), 'Board');
   await open(outsider, url(personal, maya, 'board'), 'Workspace access denied');
   await outsiderContext.close();
