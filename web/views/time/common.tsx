@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   allocations,
-  duration,
   elapsed,
   hm,
   type TimeData,
@@ -10,6 +9,7 @@ import {
   type Worklog,
 } from '../../../library/time/model.js';
 import { Dialog } from '../../components/dialog.js';
+import { DurationSelect, validDuration } from '../../components/duration-select.js';
 import { Actor, Button, Field } from '../../components/ui.js';
 import { canChange, useClara } from '../../state/context.js';
 import { organizationProject } from '../../state/organization.js';
@@ -56,7 +56,7 @@ export function LogDialog({
   const { store } = useClara();
   const [ticket, setTicket] = useState(draft.ticket ?? '');
   const [date, setDate] = useState(draft.date);
-  const [text, setText] = useState(draft.log ? hm(draft.log.minutes) : '');
+  const [min, setMin] = useState(draft.log?.minutes);
   const [note, setNote] = useState(draft.log?.note ?? '');
   const [reason, setReason] = useState('');
   const correcting = !!draft.log && !ownsTime(draft.log, store.me.value);
@@ -65,15 +65,11 @@ export function LogDialog({
   const [busy, setBusy] = useState(false);
   const picked = data.tickets.find((t) => t.id === ticket);
   const req = useRef(token());
-  const min = duration(text);
   const valid =
     (draft.log !== undefined || picked !== undefined) &&
     validDate(date) &&
     date <= data.today &&
-    min !== undefined &&
-    Number.isInteger(min) &&
-    min > 0 &&
-    min <= 1440 &&
+    validDuration(min, 1440) &&
     (!correcting || (organizationProject()?.admin === true && reason.trim().length > 0));
   async function save() {
     if (!valid || busy) return;
@@ -167,57 +163,16 @@ export function LogDialog({
             onInput={(e) => setDate(e.currentTarget.value)}
           />
         </Field>
-        <Field id="time-duration" label="Duration" hint="Minutes or e.g. 2h 30m (maximum 24h).">
-          <input
+        <Field id="time-duration-hours" label="Duration" hint="Maximum 24 hours.">
+          <DurationSelect
             id="time-duration"
-            class="input"
-            value={text}
-            onInput={(e) => setText(e.currentTarget.value)}
+            label="Duration"
+            value={min}
+            onChange={setMin}
+            max={1440}
+            disabled={busy}
           />
         </Field>
-        <details>
-          <summary>Enter hours and minutes separately</summary>
-          <div class="form-row">
-            <Field id="time-hours" label="Hours">
-              <input
-                class="input"
-                id="time-hours"
-                type="number"
-                min={0}
-                max={23}
-                step={1}
-                value={min === undefined ? '' : Math.floor(min / 60)}
-                onInput={(e) => {
-                  const h = Number(e.currentTarget.value);
-                  setText(
-                    Number.isInteger(h) && h >= 0 && h <= 23
-                      ? String(h * 60 + ((min ?? 0) % 60))
-                      : 'invalid',
-                  );
-                }}
-              />
-            </Field>
-            <Field id="time-minutes" label="Minutes">
-              <input
-                class="input"
-                id="time-minutes"
-                type="number"
-                min={0}
-                max={59}
-                step={1}
-                value={min === undefined ? '' : min % 60}
-                onInput={(e) => {
-                  const m = Number(e.currentTarget.value);
-                  setText(
-                    Number.isInteger(m) && m >= 0 && m <= 59
-                      ? String(Math.floor((min ?? 0) / 60) * 60 + m)
-                      : 'invalid',
-                  );
-                }}
-              />
-            </Field>
-          </div>
-        </details>
         {correcting && draft.log ? (
           <>
             <p>
@@ -268,13 +223,14 @@ function ReviewTimer({
 }) {
   const { store } = useClara();
   const ms = elapsed(timer, new Date().toISOString());
-  const [text, setText] = useState(hm(ms > 0 ? Math.max(1, Math.round(ms / 60000)) : 0));
+  const [min, setMin] = useState<number | undefined>(
+    ms > 0 ? Math.max(1, Math.round(ms / 60000)) : 0,
+  );
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const req = useRef(token());
-  const min = duration(text);
   const long = ms > 86400000 || (min ?? 0) > 1440;
   async function action(name: string, extra: Record<string, unknown> = {}) {
     setBusy(true);
@@ -301,7 +257,7 @@ function ReviewTimer({
           <Button onClick={onClose}>Later</Button>
           <Button
             kind="primary"
-            disabled={busy || !min || !Number.isInteger(min) || min < 1 || (long && !confirm)}
+            disabled={busy || !validDuration(min, 1000000) || (long && !confirm)}
             onClick={() =>
               void action('timer.finalize', { minutes: min, note, confirm_long: confirm })
             }
@@ -318,12 +274,14 @@ function ReviewTimer({
         Started {timer.intervals[0]?.start ?? timer.start} · stopped {timer.stopped}
       </p>
       <div class="form">
-        <Field id="review-duration" label="Duration">
-          <input
+        <Field id="review-duration-hours" label="Duration">
+          <DurationSelect
             id="review-duration"
-            class="input"
-            value={text}
-            onInput={(e) => setText(e.currentTarget.value)}
+            label="Duration"
+            value={min}
+            onChange={setMin}
+            max={1000000}
+            disabled={busy}
           />
         </Field>
         <Field id="review-note" label="Note">
