@@ -12,9 +12,9 @@ test('a blocker is answered from what needs you, and the agent can go on', async
   await board.open(page, 'needs');
   const need = page.locator('li.need').filter({ hasText: 'PAY-6' });
   await expect(need).toContainText('Can a refund be larger than the original charge');
-  await need.getByRole('button', { name: 'Answer' }).click();
+  await need.getByRole('button', { name: 'Answer and resume work', exact: true }).click();
   await need.getByRole('textbox', { name: 'Answer PAY-6' }).fill('No: at most the charge.');
-  await need.getByRole('button', { name: 'Send' }).click();
+  await need.getByRole('button', { name: 'Send and resume work', exact: true }).click();
 
   await expect(toasts(page)).toContainText('Answered PAY-6; it is back in progress.');
   await expect(page.locator('li.need').filter({ hasText: 'PAY-6' })).toHaveCount(0);
