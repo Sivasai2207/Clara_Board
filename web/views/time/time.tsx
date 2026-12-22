@@ -342,7 +342,7 @@ export function TimeView() {
                         type="button"
                         key={d}
                         class={`time-day ${d === day ? 'selected' : ''} ${d.slice(0, 7) !== month ? 'outside' : ''}`}
-                        aria-label={`${d} ${hm(total(d))}`}
+                        aria-current={d === data.today ? 'date' : undefined}
                         aria-pressed={d === day}
                         onClick={() => {
                           setSelected(d);
@@ -351,7 +351,7 @@ export function TimeView() {
                       >
                         <span>
                           {Number(d.slice(8))}
-                          {d === data.today ? ' •' : ''}
+                          {d === data.today && <span aria-hidden="true"> •</span>}
                         </span>
                         <strong>{total(d) ? hm(total(d)) : '—'}</strong>
                         <small>
@@ -373,6 +373,7 @@ export function TimeView() {
                               </span>
                             </span>
                           ))}
+                        <span class="visually-hidden">{d}</span>
                       </button>
                     )),
                     <div key={`${w[0]}total`} class="time-week-total">
