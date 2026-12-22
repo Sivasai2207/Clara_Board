@@ -12,11 +12,11 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { Card, Event } from '../../client/types.js';
 import { AskItem } from '../../components/ask.js';
-import { Reply } from '../../components/reply.js';
+import { BlockedReply, blockerQuestion, Reply } from '../../components/reply.js';
 import { Actor, Button, EmptyState, Hidden, Skeleton, Time } from '../../components/ui.js';
 import { CheckIcon, StatusIcon } from '../../icons.js';
 import { actorName, criteriaMet, isAgent } from '../../lib/format.js';
-import { answerTicket, approveTicket, commentOn, requestChanges } from '../../state/actions.js';
+import { approveTicket, commentOn, requestChanges } from '../../state/actions.js';
 import { useClara } from '../../state/context.js';
 import { formatRoute } from '../../state/router.js';
 
@@ -77,28 +77,25 @@ function Question({ card }: { card: Card }) {
   const clara = useClara();
   const me = clara.store.me.value;
   const blocked = newest(clara.store.events.value, card.id, 'blocked');
-  const question = card.blocked_question ?? card.blocked_reason;
+  const question = blockerQuestion(card);
   return (
     <Need
       card={card}
       who={blocked?.actor ?? card.assignee}
-      says="asks"
+      says={question === undefined ? 'is blocked' : 'asks'}
       when={blocked?.ts ?? card.updated}
     >
       <p class="need-question">
-        <Hidden>{card.id} asks: </Hidden>
-        {question ?? 'Blocked, with no question given.'}
+        <Hidden>
+          {card.id}
+          {question === undefined ? ' is blocked: ' : ' asks: '}
+        </Hidden>
+        {question ?? 'Blocked, with no question given. A status note keeps it blocked.'}
       </p>
       {me === undefined || isAgent(me) ? (
         <p class="need-note">Only a person answers a question.</p>
       ) : (
-        <Reply
-          draft={`answer:${card.id}`}
-          open="Answer"
-          label={`Answer ${card.id}`}
-          placeholder="Your answer; the ticket goes back to work with it"
-          onSend={(answer) => answerTicket(clara, card, answer)}
-        />
+        <BlockedReply card={card} />
       )}
     </Need>
   );

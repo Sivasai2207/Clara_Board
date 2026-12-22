@@ -13,13 +13,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { isRaw } from '../../../library/format/body.js';
 import type { Card, Event, TicketDetail } from '../../client/types.js';
 import { loadMarkdown, Markdown, setTask } from '../../components/markdown.js';
-import { Reply } from '../../components/reply.js';
+import { BlockedReply, blockerQuestion } from '../../components/reply.js';
 import { ReviewActions } from '../../components/review-actions.js';
 import { Button, EmptyState, Hidden, Skeleton, Time } from '../../components/ui.js';
 import { AlertIcon, CloseIcon, StatusIcon } from '../../icons.js';
 import { actorName, criteriaMet, isAgent, shortDate, statusLabel } from '../../lib/format.js';
 import { criteriaOf, splitHandoff, splitOriginal } from '../../lib/ticket-text.js';
-import { answerTicket, archiveTicket, saveBody, updateTicket } from '../../state/actions.js';
+import { archiveTicket, saveBody, updateTicket } from '../../state/actions.js';
 import { canChange, useClara } from '../../state/context.js';
 import { organizationProject } from '../../state/organization.js';
 import { isRefusal } from '../../state/store.js';
@@ -140,28 +140,24 @@ function Title({ front, live }: { front: Front; live: boolean }) {
 function Question({ card }: { card: Card }) {
   const clara = useClara();
   const me = clara.store.me.value;
-  const question = card.blocked_question ?? card.blocked_reason;
+  const question = blockerQuestion(card);
   return (
     <section class="panel-callout" aria-labelledby={`${card.id}-question`}>
       <h3 class="panel-callout-title" id={`${card.id}-question`}>
         <AlertIcon size={14} />
-        {card.assignee === undefined ? 'Blocked' : `${actorName(card.assignee)} asks`}
+        {question === undefined || card.assignee === undefined
+          ? 'Blocked'
+          : `${actorName(card.assignee)} asks`}
       </h3>
       {question === undefined ? (
-        <p class="panel-none">Blocked, with no question given.</p>
+        <p class="panel-none">Blocked, with no question given. A status note keeps it blocked.</p>
       ) : (
         <Markdown text={question} class="panel-callout-text" />
       )}
       {!canChange(clara) ? null : me === undefined || isAgent(me) ? (
         <p class="panel-none">Only a person answers a question.</p>
       ) : (
-        <Reply
-          draft={`answer:${card.id}`}
-          open="Answer"
-          label={`Answer ${card.id}`}
-          placeholder="Your answer; the ticket goes back to work with it"
-          onSend={(answer) => answerTicket(clara, card, answer)}
-        />
+        <BlockedReply card={card} />
       )}
     </section>
   );
