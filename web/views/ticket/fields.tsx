@@ -5,7 +5,7 @@
  * that cannot be changed every field is plain text.
  */
 import { type ComponentChildren, Fragment } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { TICKET_TYPES } from '../../../library/model/types.js';
 import { hm } from '../../../library/time/model.js';
 import type { Card } from '../../client/types.js';
@@ -97,13 +97,11 @@ function saveField(
 /** Edit the two parts as one duration, with one atomic ticket update on Save. */
 function EstimateField({ front, live }: { front: Front; live: boolean }) {
   const clara = useClara();
-  const [draft, setDraft] = useState(front.estimate_minutes);
-  const [dirty, setDirty] = useState(false);
+  const [edit, setEdit] = useState<{ value: number | undefined }>();
   const [busy, setBusy] = useState(false);
   const [reset, setReset] = useState(0);
-  useEffect(() => {
-    if (!dirty) setDraft(front.estimate_minutes);
-  }, [front.estimate_minutes, dirty]);
+  const draft = edit === undefined ? front.estimate_minutes : edit.value;
+  const dirty = edit !== undefined;
   if (!live)
     return (
       <Value text={front.estimate_minutes === undefined ? undefined : hm(front.estimate_minutes)} />
@@ -113,8 +111,7 @@ function EstimateField({ front, live }: { front: Front; live: boolean }) {
       document.getElementById(`${front.id}-estimate_minutes-hours`)?.focus(),
     );
   const cancel = () => {
-    setDraft(front.estimate_minutes);
-    setDirty(false);
+    setEdit(undefined);
     setReset((n) => n + 1);
     focusHours();
   };
@@ -130,7 +127,7 @@ function EstimateField({ front, live }: { front: Front; live: boolean }) {
     );
     setBusy(false);
     if (saved) {
-      setDirty(false);
+      setEdit(undefined);
       focusHours();
     }
   }
@@ -142,8 +139,7 @@ function EstimateField({ front, live }: { front: Front; live: boolean }) {
         label="Time estimate"
         value={draft}
         onChange={(value) => {
-          setDraft(value);
-          setDirty(!Object.is(value, front.estimate_minutes));
+          setEdit(Object.is(value, front.estimate_minutes) ? undefined : { value });
         }}
         max={1000000}
         optional
