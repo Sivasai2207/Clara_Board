@@ -45,6 +45,8 @@ export interface RosterMember {
   inherited?: boolean;
   canEditDirectRole?: boolean;
   canRemoveDirectAccess?: boolean;
+  inviteExpired?: boolean;
+  effective?: boolean;
   status: 'ACTIVE' | 'INVITED' | 'SUSPENDED';
   actor?: string;
 }
@@ -55,8 +57,26 @@ export interface Roster {
 }
 export type Candidate = Pick<RosterMember, 'id' | 'name' | 'login'>;
 export type UserRow = OrgUser & { projectCount: number };
+export interface ProjectAccessRow {
+  id: string;
+  name: string;
+  key: string;
+  workspaceId: string;
+  workspaceName: string;
+  archived: boolean;
+  directRole: ScopedRole | null;
+  workspaceInherited: boolean;
+  accessSource: 'ORGANIZATION' | 'WORKSPACE' | null;
+  effective: boolean;
+  canAddDirect: boolean;
+  canRemoveDirect: boolean;
+}
 export interface UserDetail {
   user: OrgUser;
+  revision: string;
+  canEditRole: boolean;
+  canEditProjectAccess: boolean;
+  projectAccess: ProjectAccessRow[];
   grants: Grant[];
   teams: TeamMembership[];
   projects: ProjectCard[];

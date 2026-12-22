@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { Dialog } from '../../components/dialog.js';
 import { Button, EmptyState, Field } from '../../components/ui.js';
 import { type Candidate, encode, orgRequest, type Roster, useResource } from './api.js';
@@ -18,11 +18,15 @@ export function Members({
   title,
   description,
   workspace = false,
+  orgAdmin = false,
+  scopeId,
 }: {
   base: string;
   title: string;
   description?: string;
   workspace?: boolean;
+  orgAdmin?: boolean;
+  scopeId?: string;
 }) {
   const [refresh, setRefresh] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -32,34 +36,58 @@ export function Members({
   const [login, setLogin] = useState('');
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [chosen, setChosen] = useState<Candidate>();
+  const [newUser, setNewUser] = useState('');
+  const lookupSequence = useRef(0);
   const [role, setRole] = useState('MEMBER');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [shareInvite, setShareInvite] = useState(false);
+  const [copyNotice, setCopyNotice] = useState('');
+  const signInLink = new URL('/', location.origin).href;
+  async function copyInviteLink() {
+    try {
+      await navigator.clipboard.writeText(signInLink);
+      setCopyNotice('Link copied.');
+    } catch {
+      setCopyNotice('Copy the link from the field below.');
+    }
+  }
   const [spec, setSpec] = useState<FormSpec>();
   const close = () => {
     if (!busy) {
+      lookupSequence.current++;
       setAdd(false);
       setLogin('');
       setCandidates([]);
       setChosen(undefined);
+      setNewUser('');
       setRole('MEMBER');
       setError('');
     }
   };
   const find = async () => {
-    if (!login.trim()) return;
+    if (busy || !login.trim()) return;
+    const enteredLogin = login.trim();
+    const seq = ++lookupSequence.current;
     setBusy(true);
     setError('');
     setChosen(undefined);
+    setNewUser('');
     setCandidates([]);
     try {
       const result = await orgRequest<Candidate[]>(
-        base + '/member-candidates?login=' + encode(login.trim()),
+        base + '/member-candidates?login=' + encode(enteredLogin),
       );
+      if (seq !== lookupSequence.current) return;
       setCandidates(result);
       if (result.length === 1) setChosen(result[0]);
-      if (!result.length) setError('No active organization account matches that GitHub login.');
+      if (!result.length) {
+        if (orgAdmin && scopeId) {
+          setRole('MEMBER');
+          setNewUser(enteredLogin);
+        } else setError('No active organization account matches that GitHub login.');
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Lookup failed.');
     } finally {
@@ -67,16 +95,31 @@ export function Members({
     }
   };
   const save = async () => {
-    if (!chosen) return;
+    if (!chosen && !(newUser && orgAdmin && scopeId)) return;
     setBusy(true);
     setError('');
     try {
-      await orgRequest(base + '/members/' + encode(chosen.id), 'PUT', { role });
-      setNotice('Access granted.');
+      setShareInvite(false);
+      setCopyNotice('');
+      if (chosen) {
+        await orgRequest(base + '/members/' + encode(chosen.id), 'PUT', { role });
+        setNotice('Access granted.');
+      } else if (newUser && orgAdmin && scopeId) {
+        await orgRequest('/api/organization/users', 'POST', {
+          githubLogin: newUser,
+          role: 'USER',
+          requireNew: true,
+          projectIds: workspace ? [] : [scopeId],
+          workspaceIds: workspace ? [scopeId] : [],
+        });
+        setNotice('User added. Access activates at their first GitHub sign-in.');
+        setShareInvite(true);
+      }
       setAdd(false);
       setLogin('');
       setCandidates([]);
       setChosen(undefined);
+      setNewUser('');
       setRole('MEMBER');
       setRefresh((n) => n + 1);
     } catch (e) {
@@ -107,6 +150,16 @@ export function Members({
         <p role="status" class="org-notice">
           {notice}
         </p>
+      )}
+      {shareInvite && (
+        <section class="org-surface" aria-label="Share the sign-in link">
+          <p>Share this link with the invited person. It does not grant access by itself.</p>
+          <Field id="scope-sign-in-link" label="Clara sign-in link">
+            <input id="scope-sign-in-link" class="input" value={signInLink} readOnly />
+          </Field>
+          <Button onClick={() => void copyInviteLink()}>Copy sign-in link</Button>
+          {copyNotice && <p role="status">{copyNotice}</p>}
+        </section>
       )}
       {!r.data ? (
         <Load error={r.error} retry={r.retry} />
@@ -146,8 +199,8 @@ export function Members({
                   )}
                 </div>,
                 source,
-                <Badge>{m.status}</Badge>,
-                editRole || m.canRemoveDirectAccess ? (
+                <Badge>{m.inviteExpired ? 'Invitation expired' : m.status}</Badge>,
+                editRole || m.canRemoveDirectAccess || (orgAdmin && m.role !== 'OWNER') ? (
                   <div class="org-actions">
                     {editRole && (
                       <Button
@@ -205,6 +258,15 @@ export function Members({
                         Remove from {place}
                       </Button>
                     )}
+                    {orgAdmin && m.role !== 'OWNER' && (
+                      <a
+                        class="button button-secondary"
+                        href={'/#/organization/people/' + encode(m.id)}
+                        title="Manage organization role and all project access"
+                      >
+                        Manage user
+                      </a>
+                    )}
                   </div>
                 ) : (
                   <span class="org-muted">
@@ -249,24 +311,31 @@ export function Members({
             <Button disabled={busy} onClick={close}>
               Cancel
             </Button>
-            <Button kind="primary" disabled={busy || !chosen} onClick={() => void save()}>
-              {busy ? 'Working…' : 'Grant access'}
+            <Button
+              kind="primary"
+              disabled={busy || (!chosen && !newUser)}
+              onClick={() => void save()}
+            >
+              {busy ? 'Working…' : newUser ? 'Invite and grant access' : 'Grant access'}
             </Button>
           </>
         }
       >
         <p class="org-muted">
-          Find an existing active user by their exact GitHub login. This grants access only to the
-          current {workspace ? 'workspace' : 'project'}.
+          Find a user by their exact GitHub username. Access applies only to this {place}.
+          {orgAdmin && ' You can also invite a new account if no match exists.'}
         </p>
         <Field id="org-member-login" label="GitHub login">
           <input
             id="org-member-login"
             class="input"
             value={login}
+            disabled={busy}
             onInput={(e) => {
+              lookupSequence.current++;
               setLogin(e.currentTarget.value);
               setChosen(undefined);
+              setNewUser('');
               setCandidates([]);
               setError('');
             }}
@@ -286,6 +355,12 @@ export function Members({
             <Person name={c.name} login={c.login} />
           </label>
         ))}
+        {newUser && (
+          <p class="org-muted">
+            No matching organization user. Invite this GitHub account as a user and grant Member
+            access to this {place} only. Share the Clara sign-in link separately.
+          </p>
+        )}
         {chosen && (
           <Field
             id="org-member-role"

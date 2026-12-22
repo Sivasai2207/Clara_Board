@@ -114,6 +114,7 @@ export function fakeOrganizationGitHub(origin = 'https://clara.example.invalid')
   for (const [login, id] of [
     ['dana', 106],
     ['outsider', 107],
+    ['directory-invite', 108],
   ] as const)
     humans.set(login, {
       id,

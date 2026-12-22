@@ -305,6 +305,154 @@ describe('organization management routes and ACL', () => {
     expect((await t.call(t.alice, ap)).status).toBe(404);
     expect((await t.call(t.bob, bp)).status).toBe(200);
   });
+  it('lists all projects and atomically edits direct access without altering inherited access', async () => {
+    const t = testApp();
+    const { a, b, c, ap, bp, cp } = await t.setup();
+    const credential = (projectId: string) => ({
+      id: crypto.randomUUID(),
+      digest: crypto.randomUUID().replaceAll('-', '').repeat(2),
+      userId: t.alice.id,
+      projectId,
+      label: 'test-only',
+      scopes: ['tickets:read'],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      expiresAt: '2027-01-01T00:00:00.000Z',
+    });
+    const path = `/api/organization/users/${t.alice.id}`;
+    await t.value(t.owner, `${ap}/members/${t.alice.id}`, 'PUT', { role: 'MANAGER' });
+    const detail = await t.value(t.admin, path);
+    expect(detail).toMatchObject({ canEditRole: true, canEditProjectAccess: true });
+    expect(detail.projectAccess.map((p: { id: string }) => p.id).sort()).toEqual(
+      [a.id, b.id, c.id].sort(),
+    );
+    expect(detail.projectAccess).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: a.id, directRole: 'MANAGER', effective: true }),
+        expect.objectContaining({ id: b.id, directRole: null, effective: false }),
+        expect.objectContaining({ id: c.id, directRole: null, effective: false }),
+      ]),
+    );
+    await t.value(t.admin, path, 'PATCH', {
+      role: 'ADMIN',
+      revision: detail.revision,
+      projectAccess: { add: [c.id], remove: [] },
+    });
+    const keepCredential = credential(a.id);
+    const revokeCredential = credential(c.id);
+    await t.store.transact(t.owner.id, 'credential.fixture', t.alice.id, undefined, {}, (s) => {
+      s.manifest.credentials.push(keepCredential, revokeCredential);
+      return { result: true };
+    });
+    const elevated = await t.value(t.owner, path);
+    expect(elevated.user.role).toBe('ADMIN');
+    expect(elevated.projectAccess).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: a.id, directRole: 'MANAGER', effective: true }),
+        expect.objectContaining({ id: b.id, directRole: null, effective: true }),
+        expect.objectContaining({ id: c.id, directRole: 'MEMBER', effective: true }),
+      ]),
+    );
+    expect((await t.call(t.alice, '/api/organization/users')).status).toBe(200);
+    const stale = await t.call(t.admin, path, 'PATCH', {
+      role: 'USER',
+      revision: detail.revision,
+      projectAccess: { add: [b.id], remove: [c.id] },
+    });
+    expect(stale.status).toBe(409);
+    expect((await t.value(t.admin, path)).revision).toBe(elevated.revision);
+    await t.value(t.admin, path, 'PATCH', {
+      role: 'USER',
+      revision: elevated.revision,
+      projectAccess: { add: [b.id], remove: [c.id] },
+    });
+    expect((await t.call(t.alice, ap)).status).toBe(200);
+    expect((await t.call(t.alice, bp)).status).toBe(200);
+    expect((await t.call(t.alice, cp)).status).toBe(404);
+    expect((await t.call(t.alice, '/api/organization/users')).status).toBe(403);
+    const credentials = (await t.store.snapshot()).manifest.credentials;
+    expect(credentials.find((entry) => entry.id === revokeCredential.id)?.revokedAt).toBeTruthy();
+    expect(credentials.find((entry) => entry.id === keepCredential.id)?.revokedAt).toBeUndefined();
+    const manager = `/api/organization/users/${t.manager.id}`;
+    await t.value(t.owner, `${ap}/members/${t.manager.id}`, 'PUT', { role: 'MEMBER' });
+    await t.value(t.admin, manager, 'PATCH', {
+      revision: (await t.value(t.admin, manager)).revision,
+      projectAccess: { add: [], remove: [a.id] },
+    });
+    const inherited = await t.value(t.admin, manager);
+    expect(inherited.projectAccess).toContainEqual(
+      expect.objectContaining({
+        id: a.id,
+        directRole: null,
+        effective: true,
+        accessSource: 'WORKSPACE',
+      }),
+    );
+    expect((await t.call(t.manager, ap)).status).toBe(200);
+  });
+
+  it('rejects non-admin, owner-target and archived grants without partial writes', async () => {
+    const t = testApp();
+    const { a, b, ap, bp } = await t.setup();
+    const ownerPath = `/api/organization/users/${t.owner.id}`;
+    const ownerDetail = await t.value(t.admin, ownerPath);
+    expect(ownerDetail).toMatchObject({ canEditRole: false, canEditProjectAccess: false });
+    const alicePath = `/api/organization/users/${t.alice.id}`;
+    await t.value(t.owner, bp, 'PATCH', { archived: true });
+    const aliceDetail = await t.value(t.admin, alicePath);
+    const archived = aliceDetail.projectAccess.find((p: { id: string }) => p.id === b.id);
+    expect(archived).toMatchObject({ archived: true, canAddDirect: false });
+    const before = await t.store.snapshot();
+    expect(
+      (
+        await t.call(t.manager, alicePath, 'PATCH', {
+          role: 'ADMIN',
+          revision: aliceDetail.revision,
+          projectAccess: { add: [], remove: [a.id] },
+        })
+      ).status,
+    ).toBe(403);
+    for (const patch of [
+      { role: 'USER' },
+      { status: 'SUSPENDED' },
+      {
+        projectAccess: { add: [], remove: [a.id] },
+      },
+    ]) {
+      expect((await t.call(t.admin, ownerPath, 'PATCH', patch)).status).toBe(403);
+    }
+    expect(
+      (
+        await t.call(t.admin, alicePath, 'PATCH', {
+          role: 'ADMIN',
+          revision: aliceDetail.revision,
+          projectAccess: { add: [b.id], remove: [a.id] },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await t.call(t.admin, alicePath, 'PATCH', {
+          role: 'ADMIN',
+          revision: aliceDetail.revision,
+          projectAccess: { add: [a.id], remove: [a.id] },
+        })
+      ).status,
+    ).toBe(400);
+    expect((await t.store.snapshot()).revision).toBe(before.revision);
+    expect((await t.call(t.alice, ap)).status).toBe(200);
+    expect((await t.value(t.owner, alicePath)).user.role).toBe('USER');
+  });
+
+  it('lets an administrator invite another administrator without bypassing GitHub acceptance', async () => {
+    const t = testApp();
+    const invite = await t.value(t.admin, '/api/organization/users', 'POST', {
+      githubLogin: 'another-admin',
+      role: 'ADMIN',
+    });
+    expect(invite).toMatchObject({ role: 'ADMIN', status: 'INVITED', githubId: '1000' });
+    expect((await t.call(invite, '/api/organization/users')).status).toBe(403);
+  });
+
   it('uses verified GitHub identity invitation, explicit admin grant and protected owner; revokes and reinvites', async () => {
     const t = testApp();
     const { a, ap } = await t.setup();
@@ -325,22 +473,10 @@ describe('organization management routes and ACL', () => {
     ).toBe(403);
     expect(
       (
-        await t.call(t.admin, '/api/organization/users', 'POST', {
-          githubLogin: 'new-user',
-          role: 'ADMIN',
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
         await t.call(t.admin, `/api/organization/users/${t.owner.id}`, 'PATCH', {
           status: 'SUSPENDED',
         })
       ).status,
-    ).toBe(403);
-    expect(
-      (await t.call(t.admin, `/api/organization/users/${t.alice.id}`, 'PATCH', { role: 'ADMIN' }))
-        .status,
     ).toBe(403);
     await t.value(t.admin, `/api/organization/invitations/${invited.id}/revoke`, 'POST', {});
     const reinvited = await t.value(t.admin, '/api/organization/users', 'POST', {
@@ -374,6 +510,45 @@ describe('organization management routes and ACL', () => {
       (await t.store.snapshot()).manifest.credentials.find((c) => c.id === credId)?.revokedAt,
     ).toBeTruthy();
   });
+  it('does not let Project People invite-or-grant expand an existing GitHub identity', async () => {
+    const t = testApp();
+    const { a, b, ap } = await t.setup();
+    const entry = await t.value(t.admin, '/api/organization/users', 'POST', {
+      githubLogin: 'new-user',
+      projectIds: [a.id],
+      requireNew: true,
+    });
+    const defaultDirectory = await t.value(t.admin, '/api/organization/users');
+    expect(defaultDirectory).toContainEqual(
+      expect.objectContaining({ id: entry.id, login: 'new-user', status: 'INVITED' }),
+    );
+    const filteredDirectory = await t.value(
+      t.admin,
+      '/api/organization/users?q=new-user&status=INVITED',
+    );
+    expect(filteredDirectory).toHaveLength(1);
+    expect(filteredDirectory[0].id).toBe(entry.id);
+    const pendingRoster = await t.value(t.admin, `${ap}/members`);
+    expect(pendingRoster.members).toContainEqual(
+      expect.objectContaining({ id: entry.id, status: 'INVITED', directRole: 'MEMBER' }),
+    );
+    const regularRoster = await t.value(t.alice, `${ap}/members`);
+    expect(regularRoster.members).not.toContainEqual(expect.objectContaining({ id: entry.id }));
+    const before = await t.store.snapshot();
+    expect(
+      (
+        await t.call(t.admin, '/api/organization/users', 'POST', {
+          githubLogin: 'alias-of-the-same-fixture-identity',
+          projectIds: [b.id],
+          requireNew: true,
+        })
+      ).status,
+    ).toBe(409);
+    expect((await t.store.snapshot()).revision).toBe(before.revision);
+    const detail = await t.value(t.owner, `/api/organization/users/${entry.id}`);
+    expect(detail.grants).toHaveLength(1);
+    expect(detail.grants[0].scopeId).toBe(a.id);
+  });
   it('preserves date-effective teams, rejects overlaps and exposes audit only to admins', async () => {
     const t = testApp();
     const a = await t.value(t.owner, '/api/organization/teams', 'POST', { name: 'Team A' }),
@@ -392,7 +567,10 @@ describe('organization management routes and ACL', () => {
     const audit = await t.value(t.owner, '/api/organization/audit');
     expect(audit.some((a: { action: string }) => a.action === 'team.member.end')).toBe(true);
     expect(
-      (await t.call(t.admin, '/api/organization/settings', 'PATCH', { name: 'No' })).status,
+      (await t.value(t.admin, '/api/organization/settings', 'PATCH', { name: 'Renamed' })).name,
+    ).toBe('Renamed');
+    expect(
+      (await t.call(t.alice, '/api/organization/settings', 'PATCH', { name: 'No' })).status,
     ).toBe(403);
     expect(
       (await t.value(t.owner, '/api/organization/settings', 'PATCH', { timezone: 'UTC' })).timezone,

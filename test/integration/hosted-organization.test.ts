@@ -57,25 +57,21 @@ describe('v1.3 organization through actual bundled hosted handler', () => {
     const start = await request('/api/me');
     expect(start.status).toBe(401);
     expect(start.headers.get('x-clara-organization')).toBe('1');
-    const wait = await signIn('outsider');
-    expect(wait.status).toBe(302);
-    const waiting =
-      wait.headers
-        .getSetCookie()
-        .find((v: string) => v.startsWith('__Host-clara-org-waiting='))
-        ?.split(';')[0] ?? '';
-    expect(waiting).not.toBe('');
-    expect(await value(await request('/api/me', waiting))).toEqual({
-      onboardingStatus: 'WAITING',
-      githubLogin: 'outsider',
-      canCompleteOnboarding: false,
+    const callbacks = await Promise.all([signIn('outsider'), signIn('outsider')]);
+    expect(callbacks.map((r: Response) => r.status)).toEqual([302, 302]);
+    const newcomer = cookie(callbacks[0]);
+    const duplicate = cookie(callbacks[1]);
+    const initialIdentity = await value(await request('/api/me', newcomer));
+    expect(initialIdentity).toMatchObject({
+      user: { role: 'USER', status: 'ACTIVE' },
       admin: false,
     });
-    expect((await request('/api/me', waiting + 'changed')).status).toBe(401);
-    expect((await request('/api/workspaces', waiting)).status).toBe(401);
-    expect((await request('/api/organization/account/login-history', waiting)).status).toBe(401);
-    expect((await request('/api/auth/activity', waiting, 'POST')).status).toBe(401);
-    expect((await request('/api/auth/complete-onboarding', waiting, 'POST')).status).toBe(403);
+    expect((await value(await request('/api/me', duplicate))).user.id).toBe(
+      initialIdentity.user.id,
+    );
+    expect(await value(await request('/api/workspaces', newcomer))).toEqual([]);
+    expect((await request('/api/organization/users', newcomer)).status).toBe(403);
+    expect((await request('/api/auth/complete-onboarding', newcomer, 'POST')).status).toBe(401);
     const owner = cookie(await signIn('owner')),
       alice = cookie(await signIn('alice')),
       bob = cookie(await signIn('bob')),
@@ -118,51 +114,52 @@ describe('v1.3 organization through actual bundled hosted handler', () => {
         key: 'AI',
       }),
     );
-    const waitingInvite = await value(
-      await request('/api/organization/users', owner, 'POST', {
-        githubLogin: 'outsider',
-        role: 'USER',
-      }),
-    );
-    expect((await value(await request('/api/me', waiting))).canCompleteOnboarding).toBe(true);
-    expect(
-      (
-        await request('/api/auth/complete-onboarding', waiting, 'POST', undefined, {
-          origin: 'https://untrusted.example.invalid',
-        })
-      ).status,
-    ).toBe(403);
-    const upgrade = await request('/api/auth/complete-onboarding', waiting, 'POST');
-    const upgraded = cookie(upgrade);
-    expect(await value(upgrade)).toBe(true);
-    expect(upgraded).not.toBe('');
-    expect(await value(await request('/api/workspaces', upgraded))).toEqual([]);
-    expect(await value(await request('/api/organization/account/login-history', upgraded))).toEqual(
-      {
-        entries: [{ at: expect.any(String), action: 'invitation.accept' }],
-      },
-    );
-    // Upgrading a waiting identity has no project rights until an explicit separate grant.
+    const listed = await value(await request('/api/organization/users?q=outsider', owner));
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      id: initialIdentity.user.id,
+      role: 'USER',
+      status: 'ACTIVE',
+      projectCount: 0,
+    });
+    const history = await value(await request('/api/organization/account/login-history', newcomer));
+    expect(history.entries).toEqual([
+      { at: expect.any(String), action: 'session.login' },
+      { at: expect.any(String), action: 'session.login' },
+    ]);
     const pResource = '/api/workspaces/' + learning.id + '/projects/' + p.id;
     const qResource = '/api/workspaces/' + personal.id + '/projects/' + q.id;
-    expect((await request(pResource, upgraded)).status).toBe(404);
-    expect((await request(qResource, upgraded)).status).toBe(404);
+    expect((await request(pResource, newcomer)).status).toBe(404);
+    expect((await request(qResource, newcomer)).status).toBe(404);
+    expect((await op(newcomer, p.slug, 'board.get')).status).toBe(404);
+    expect(
+      (
+        await request('/api/account/mcp-credentials', newcomer, 'POST', {
+          projectId: p.id,
+          label: 'Unassigned user',
+          scopes: ['tickets:read'],
+        })
+      ).status,
+    ).toBe(404);
     await value(
-      await request(pResource + '/members/' + waitingInvite.id, owner, 'PUT', {
-        role: 'MEMBER',
-      }),
+      await request(pResource + '/members/' + listed[0].id, owner, 'PUT', { role: 'MEMBER' }),
     );
     expect(
-      (await value(await request('/api/workspaces', upgraded))).map((w: { id: string }) => w.id),
+      (await value(await request('/api/workspaces', newcomer))).map((w: { id: string }) => w.id),
     ).toEqual([learning.id]);
-    const hidden = await request('/api/workspaces/' + personal.id, upgraded);
-    const missing = await request('/api/workspaces/' + crypto.randomUUID(), upgraded);
+    expect(
+      (await value(await request('/api/workspaces/' + learning.id + '/projects', newcomer))).map(
+        (project: { id: string }) => project.id,
+      ),
+    ).toEqual([p.id]);
+    expect((await request(qResource, newcomer)).status).toBe(404);
+    const hidden = await request('/api/workspaces/' + personal.id, newcomer);
+    const missing = await request('/api/workspaces/' + crypto.randomUUID(), newcomer);
     expect(hidden.status).toBe(404);
     expect(missing.status).toBe(404);
     const hiddenBody = await hidden.json();
     expect(hiddenBody.error.message).toBe((await missing.json()).error.message);
     expect(JSON.stringify(hiddenBody)).not.toContain('Personal');
-    expect((await request('/api/auth/complete-onboarding', waiting, 'POST')).status).toBe(403);
     expect(await value(await request('/api/organization/account/login-history', owner))).toEqual({
       entries: [{ at: expect.any(String), action: 'session.login' }],
     });
@@ -299,7 +296,24 @@ describe('v1.3 organization through actual bundled hosted handler', () => {
         projectIds: [p.id],
       }),
     );
-    expect(cookie(await signIn('dana'))).not.toBe('');
+    const invitedSession = cookie(await signIn('dana'));
+    expect(invitedSession).not.toBe('');
+    expect((await request(pResource, invitedSession)).status).toBe(200);
+    expect(
+      await value(await request('/api/organization/account/login-history', invitedSession)),
+    ).toEqual({
+      entries: [{ at: expect.any(String), action: 'invitation.accept' }],
+    });
+    await value(
+      await request('/api/organization/users/' + listed[0].id, owner, 'PATCH', {
+        status: 'SUSPENDED',
+      }),
+    );
+    expect((await signIn('outsider')).status).toBe(403);
+    expect((await request('/api/workspaces', newcomer)).status).toBe(403);
+    const suspended = await value(await request('/api/organization/users?q=outsider', owner));
+    expect(suspended).toHaveLength(1);
+    expect(suspended[0]).toMatchObject({ id: listed[0].id, status: 'SUSPENDED' });
     const logout = await request('/api/auth/logout', owner, 'POST', {});
     expect(logout.status).toBe(303);
     expect((await request('/api/me', owner)).status).toBe(401);
