@@ -64,7 +64,11 @@ try {
   await expect(page.locator('.time-kpis')).toContainText('116h 15m');
   await expect(page.getByRole('button', { name: 'Log time', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add time', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '2026-10-01 6h 45m', exact: true }).tap();
+  const day = page.getByRole('button', { name: /2026-10-01$/ });
+  await expect(day.locator('strong')).toHaveText('6h 45m');
+  await expect(day).toHaveAccessibleName(/6h 45m.*1 log/);
+  await day.tap();
+  await expect(day).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('heading', { name: /Thursday, October 1, 2026/ }).scrollIntoViewIfNeeded();
   await expect(
     page.getByText('Practice session: Python setup and virtual environments', { exact: true }),

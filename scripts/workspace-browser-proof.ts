@@ -189,7 +189,7 @@ async function addTop(
   note: string,
   prefix: string,
 ) {
-  await page.getByRole('button', { name: new RegExp('^' + day + ' ') }).click();
+  await page.getByRole('button', { name: new RegExp(day + '$') }).click();
   await page.getByRole('button', { name: 'Add time', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Log time' })).toBeVisible();
   await expect(page.getByLabel('Study date')).toHaveValue(day);
