@@ -14,14 +14,14 @@ import { answerAsk } from '../state/actions.js';
 import { canChange, useClara } from '../state/context.js';
 import { Actor, Button, Hidden, Time } from './ui.js';
 
-export function AskItem({ ask }: { ask: Ask }) {
+export function AskItem({ ask, readOnly = false }: { ask: Ask; readOnly?: boolean }) {
   const clara = useClara();
   const { store } = clara;
   const me = store.me.value;
   const card = store.byId.value.get(ask.ticket);
   const [sending, setSending] = useState(false);
   const answer = async (allow: boolean) => {
-    if (sending) return;
+    if (readOnly || sending) return;
     setSending(true);
     await answerAsk(clara, ask, allow);
     setSending(false);
@@ -46,7 +46,7 @@ export function AskItem({ ask }: { ask: Ask }) {
         {askWhat(ask)}
       </pre>
       {/* On a board that cannot be changed, nobody answers here, so neither is shown. */}
-      {!canChange(clara) ? null : me === undefined || isAgent(me) ? (
+      {readOnly || !canChange(clara) ? null : me === undefined || isAgent(me) ? (
         <p class="need-note">Only a person answers what an agent asks.</p>
       ) : (
         <div class="ask-actions">

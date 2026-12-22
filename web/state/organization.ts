@@ -9,6 +9,8 @@ export interface NativeOrganization {
   slug: string;
   admin: boolean;
   canManage: boolean;
+  /** Project-scoped read eligibility, independent of whether grants can currently change. */
+  managerBoardRead: boolean;
   owner: boolean;
   legacyActor?: string;
   actors: Record<string, string>;
@@ -19,6 +21,10 @@ export function configureOrganization(value: NativeOrganization): void {
 }
 export function organizationProject(): NativeOrganization | undefined {
   return current;
+}
+/** Only managers can read the organization project's inbox and Brain, including when archived. */
+export function canReadManagerBoard(): boolean {
+  return current === undefined || current.managerBoardRead === true;
 }
 export function organizationActor(actor: string): string | undefined {
   return current?.actors[actor];

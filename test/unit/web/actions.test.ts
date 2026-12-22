@@ -11,6 +11,7 @@ import {
   assignees,
   commentOn,
   moveTicket,
+  openPicker,
   priorityChoices,
   requestChanges,
   setPriority,
@@ -82,6 +83,33 @@ describe('choices', () => {
     expect(calls.filter((c) => c.name === 'ticket.move')).toHaveLength(0);
     choices[5]?.run();
     expect(calls.filter((c) => c.name === 'ticket.move')).toHaveLength(1);
+  });
+
+  it('uses the current scoped labels without changing assignment IDs or caching old open choices', async () => {
+    const { clara, calls } = await setup();
+    const original = clara.store.board.value;
+    if (!original) throw Error('Missing initial board');
+    const actor = 'gh.12345';
+    clara.store.board.value = {
+      ...original,
+      config: { ...original.config, people: [actor] },
+      assigneeLabels: { [actor]: { display: 'Sam (@sam-two)', login: 'sam-two' } },
+    };
+    expect(openPicker(clara, 'assignee', 'CLA-1')).toBe(true);
+    const picker = clara.ui.picker.value;
+    const choice = picker?.choices.find((c) => c.id === 'assignee-' + actor);
+    expect(choice).toMatchObject({ label: 'Sam (@sam-two)', keywords: 'gh.12345 @sam-two' });
+    await choice?.run();
+    expect(calls.at(-1)).toEqual({
+      name: 'ticket.assign',
+      input: { id: 'CLA-1', assignee: actor },
+    });
+    clara.store.board.value = {
+      ...original,
+      config: { ...original.config, people: [] },
+      assigneeLabels: {},
+    };
+    expect(picker?.choices.some((c) => c.id === 'assignee-' + actor)).toBe(false);
   });
 
   it('offers nobody, the people and the agents, and assigns or unassigns', async () => {

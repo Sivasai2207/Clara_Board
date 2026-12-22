@@ -7,6 +7,7 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Card } from '../client/types.js';
+import { blockerQuestion } from '../lib/needs.js';
 import { afterSend } from '../lib/sent.js';
 import { answerTicket, commentOn } from '../state/actions.js';
 import { useClara } from '../state/context.js';
@@ -147,11 +148,6 @@ export function Reply(props: ReplyProps) {
       </div>
     </form>
   );
-}
-
-/** A manually blocked ticket has no question to answer; its note must not resume work. */
-export function blockerQuestion(card: Card): string | undefined {
-  return card.blocked_question?.trim() || card.blocked_reason?.trim() || undefined;
 }
 
 export function BlockedReply({ card }: { card: Card }) {

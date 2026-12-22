@@ -37,6 +37,8 @@ export const sessionList = defineOperation({
   }),
   output: z.strictObject({
     chats: z.array(listedChatSchema),
+    /** Whether this checkout has any recorded ticket chat, independent of display filters and pagination. */
+    hasTicketChat: z.boolean().optional(),
     /** How many chats are open now, whatever the filter. */
     live: z.number().int().min(0),
     /** How many of those wait for the person. */
@@ -62,6 +64,7 @@ export const sessionList = defineOperation({
       .sort((a, b) => Number(b.live) - Number(a.live));
     return {
       chats: chosen.slice(0, input.limit),
+      hasTicketChat: all.some((chat) => chat.role === 'ticket' && Boolean(chat.ticket?.trim())),
       live: open.length,
       waiting: open.filter((chat) => chat.state === 'waiting').length,
     };

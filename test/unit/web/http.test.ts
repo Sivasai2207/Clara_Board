@@ -1,5 +1,5 @@
 /** The web client over HTTP, against a fetch that answers as `clara serve` does. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { httpClient } from '../../../web/client/http.js';
 import { KEY_HEADER } from '../../../web/client/key.js';
 import { CallError, type Connection } from '../../../web/client/types.js';
@@ -196,6 +196,91 @@ describe('httpClient.follow', () => {
     expect(states).toEqual(['connecting', 'live']);
     following.close();
   });
+
+  it('ignores already queued frames from a stream superseded by a reconnect', async () => {
+    let old!: ReadableStreamDefaultController<Uint8Array>;
+    let calls = 0;
+    const seen: string[] = [];
+    const client = httpClient({
+      base: '/',
+      key: undefined,
+      fetch: async () =>
+        ++calls === 1
+          ? new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  old = controller;
+                },
+              }),
+            )
+          : stream(
+              [`event: board\ndata: ${JSON.stringify({ ...BOARD, version: 'new' })}\n\n`],
+              true,
+            ),
+    });
+    const follow = client.follow({
+      board: (b) => seen.push(b.version),
+      patch: (p) => seen.push(p.to),
+      problem: (p) => seen.push(p.code),
+      connection() {},
+    });
+    await settle();
+    follow.reconnect();
+    await settle();
+    // This decoder deliberately delivers a frame that was already queued when aborted.
+    old.enqueue(new TextEncoder().encode(`event: board\ndata: ${JSON.stringify(BOARD)}\n\n`));
+    old.close();
+    await settle();
+    expect(seen).toEqual(['new']);
+    follow.close();
+  });
+
+  it.each([401, 403, 404])(
+    'uses only current authorization: a superseded %s cannot redirect; current denial must',
+    async (status) => {
+      const resolveFetch: ((r: Response) => void)[] = [];
+      const states: Connection[] = [],
+        boards: string[] = [],
+        redirect = vi.fn();
+      vi.stubGlobal('location', { replace: redirect });
+      const clock = timers();
+      const client = httpClient({
+        base: '/',
+        key: undefined,
+        organization: true,
+        ...clock,
+        fetch: async () =>
+          new Promise((r) => {
+            resolveFetch.push(r);
+          }),
+      });
+      const follow = client.follow({
+        board: (b) => boards.push(b.version),
+        patch() {},
+        problem() {},
+        connection: (s) => states.push(s),
+      });
+      try {
+        follow.reconnect();
+        resolveFetch[1]?.(stream([`event: board\ndata: ${JSON.stringify(BOARD)}\n\n`], true));
+        await settle();
+        resolveFetch[0]?.(json(status, {}));
+        await settle();
+        expect(boards).toEqual(['v1']);
+        expect(redirect).not.toHaveBeenCalled();
+        expect(states.at(-1)).toBe('live');
+        follow.reconnect();
+        resolveFetch[2]?.(json(status, {}));
+        await settle();
+        expect(states.at(-1)).toBe('locked');
+        expect(redirect).toHaveBeenCalledExactlyOnceWith('/#/workspaces');
+        expect(clock.queue).toHaveLength(0);
+      } finally {
+        follow.close();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('tries again with growing waits, and starts over from a whole board', async () => {
     const clock = timers();

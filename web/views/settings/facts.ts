@@ -3,7 +3,24 @@
  * list setting (people, checks) is sent whole, worked out from the settings as the board has
  * them when it is sent, so an item changed elsewhere since the page drew is not put back.
  */
-import type { Config } from '../../client/types.js';
+import type { Account, Config } from '../../client/types.js';
+import { isAgent } from '../../lib/format.js';
+
+/** The authenticated portal exposes only these non-executable, board-local settings. */
+export function mayEditOrganizationLimit(
+  admin: boolean,
+  actor: string | undefined,
+  account: Account | undefined,
+): boolean {
+  return (
+    admin &&
+    !!actor &&
+    !isAgent(actor) &&
+    account?.signedIn === true &&
+    account.archived === false &&
+    account.canChange !== false
+  );
+}
 
 export type Check = Config['checks'][number];
 export type ReviewMode = Config['review']['mode'];

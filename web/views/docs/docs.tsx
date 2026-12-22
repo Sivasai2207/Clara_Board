@@ -19,6 +19,7 @@ import { Actor, Button, Chip, EmptyState, Hidden, Skeleton, Time } from '../../c
 import { ArrowLeftIcon, CheckIcon } from '../../icons.js';
 import { isAgent } from '../../lib/format.js';
 import { canChange, useClara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
 import { formatRoute } from '../../state/router.js';
 import { isRefusal } from '../../state/store.js';
 import { useReading } from '../reading.js';
@@ -414,6 +415,7 @@ function DocReader({ doc, version }: { doc: DocRef; version: string }) {
     );
   if (isRefusal(reading)) return <Unread doc={doc} error={reading} />;
   const me = store.me.value;
+  const organization = organizationProject() !== undefined;
   const changes = canChange(clara);
   // Only a person accepts or rejects, and only on a board that can be changed.
   const person = me !== undefined && !isAgent(me) && changes;
@@ -436,7 +438,12 @@ function DocReader({ doc, version }: { doc: DocRef; version: string }) {
           </h2>
           {note === undefined ? null : <Standing note={note} />}
         </header>
-        {note?.status !== 'draft' ? null : person ? (
+        {note?.status !== 'draft' ? null : organization ? (
+          <p class="room-quiet">
+            You can read this draft here. It can’t be accepted or rejected in the organization
+            portal.
+          </p>
+        ) : person ? (
           <DraftActions note={note} onRejected={() => router.setParams({ doc: '' })} />
         ) : (
           <p class="room-quiet">A person accepts or rejects a draft; agents propose them.</p>
@@ -456,7 +463,9 @@ function DocReader({ doc, version }: { doc: DocRef; version: string }) {
           <Hidden>The file: </Hidden>
           <code>.clara/{shown.path}</code>
           {/* A snapshot's reader has no file to edit; the board's people do, in its repository. */}
-          {note?.status === 'draft' || !changes ? null : <span> · edit the file to change it</span>}
+          {note?.status === 'draft' || organization || !changes ? null : (
+            <span> · edit the file to change it</span>
+          )}
         </p>
       </article>
     </section>
@@ -513,7 +522,12 @@ export function DocsView() {
             </a>
           }
         >
-          {canChange(clara) ? (
+          {organizationProject() ? (
+            <>
+              Project documents appear here when available. This organization portal is for reading
+              them.
+            </>
+          ) : canChange(clara) ? (
             <>
               Agents propose playbooks and decisions as they learn how this project works, and each
               waits here for a person to accept it. Propose one yourself with{' '}

@@ -8709,6 +8709,7 @@ a.home-ticket:hover .home-title {
   font-weight: 600;
 }
 .time-day {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--clara-space-1);

@@ -13,7 +13,7 @@ import { lazy } from './components/lazy.js';
 import { readTheme } from './lib/theme.js';
 import { App } from './shell/app.js';
 import type { Clara } from './state/context.js';
-import { organizationProject } from './state/organization.js';
+import { canReadManagerBoard, organizationProject } from './state/organization.js';
 import { windowRouter } from './state/router.js';
 import { createStore, type Store } from './state/store.js';
 import { createUi } from './state/ui.js';
@@ -146,12 +146,13 @@ async function boot() {
           data === null
             ? organizationView
               ? [
-                  ...BUILT_VIEWS.filter(
-                    (view) =>
-                      organizationProject()?.admin ||
-                      !['settings', 'review', 'agents', 'brain', 'plan', 'idea', 'docs'].includes(
-                        view.name,
-                      ),
+                  ...BUILT_VIEWS.filter((view) =>
+                    view.name === 'brain'
+                      ? canReadManagerBoard()
+                      : organizationProject()?.admin ||
+                        !['settings', 'review', 'agents', 'plan', 'idea', 'docs'].includes(
+                          view.name,
+                        ),
                   ),
                   organizationView,
                 ]

@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { dayAdd, hm } from '../../../library/time/model.js';
 import { Button, EmptyState } from '../../components/ui.js';
 import { encode, projectHref, useResource } from './api.js';
@@ -45,11 +45,31 @@ interface EffortData {
   filters: { people: Option[]; teams: Option[]; projects: Option[]; workspaces: Option[] };
 }
 function DateTable({ rows, title }: { rows: PeriodRow[]; title: string }) {
+  const titleId = useId();
+  const chart = useRef<HTMLElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const element = chart.current;
+    if (!element) return;
+    const measure = () =>
+      setOverflows(
+        element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth,
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [rows]);
   const max = Math.max(1, ...rows.map((r) => r.minutes));
   return (
-    <section class="org-surface">
-      <h2>{title}</h2>
-      <div class="org-chart">
+    <div class="org-surface">
+      <h2 id={titleId}>{title}</h2>
+      <section
+        ref={chart}
+        class="org-chart"
+        aria-labelledby={titleId}
+        tabIndex={overflows ? 0 : undefined}
+      >
         {rows.length ? (
           rows.map((r) => (
             <div key={r.date} class="org-chart-row">
@@ -63,8 +83,8 @@ function DateTable({ rows, title }: { rows: PeriodRow[]; title: string }) {
         ) : (
           <p class="org-muted">No logged time.</p>
         )}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 export function Effort({

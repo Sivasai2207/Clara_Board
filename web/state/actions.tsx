@@ -8,6 +8,7 @@ import type { Ask, CallError, Card, Landed } from '../client/types.js';
 import { PriorityIcon, StatusIcon } from '../icons.js';
 import {
   actorName,
+  assigneeName,
   isAgent,
   PRIORITIES,
   priorityLabel,
@@ -60,7 +61,7 @@ export function assignTicket(clara: Clara, card: Card, assignee: string | null) 
       done:
         assignee === null
           ? `${card.id} is unassigned.`
-          : `Assigned ${card.id} to ${actorName(assignee)}.`,
+          : `Assigned ${card.id} to ${assigneeName(clara.store.board.value, assignee)}.`,
       undo: true,
     },
   );
@@ -346,10 +347,11 @@ export function assigneeChoices(clara: Clara, card: Card): Choice[] {
     },
   ];
   for (const actor of assignees(clara)) {
+    const login = clara.store.board.value?.assigneeLabels?.[actor]?.login;
     choices.push({
       id: `assignee-${actor}`,
-      label: actorName(actor),
-      keywords: actor,
+      label: assigneeName(clara.store.board.value, actor),
+      keywords: login ? actor + ' @' + login : actor,
       group: isAgent(actor) ? 'Agents' : 'People',
       ...(actor === me ? { hint: 'you' } : {}),
       current: card.assignee === actor,
@@ -406,10 +408,19 @@ export function openPicker(clara: Clara, kind: PickerKind, id: string): boolean 
   const card = clara.store.byId.value.get(id);
   if (card === undefined) return false;
   const picker = PICKERS[kind];
+  const liveRoster = kind === 'assignee' && clara.store.board.value?.assigneeLabels !== undefined;
+  const original = liveRoster ? [] : picker.choices(clara, card);
   clara.ui.picker.value = {
     title: picker.title(card.id),
     placeholder: picker.placeholder,
-    choices: picker.choices(clara, card),
+    get choices() {
+      // Project membership may change while the Edit assignee dialog stays open.
+      if (liveRoster) {
+        const current = clara.store.byId.value.get(id);
+        return current && canChange(clara) ? assigneeChoices(clara, current) : [];
+      }
+      return original;
+    },
   };
   return true;
 }

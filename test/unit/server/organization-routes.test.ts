@@ -576,6 +576,91 @@ describe('organization management routes and ACL', () => {
       (await t.value(t.owner, '/api/organization/settings', 'PATCH', { timezone: 'UTC' })).timezone,
     ).toBe('UTC');
   });
+  it('pins the open membership; rejected dates, stale forms and denied calls cannot write or change history', async () => {
+    const t = testApp();
+    const team = await t.value(t.owner, '/api/organization/teams', 'POST', { name: 'Dates' });
+    const path = `/api/organization/teams/${team.id}/members/${t.alice.id}`;
+    await t.value(t.owner, path, 'POST', { from: '2026-09-07', to: '2026-09-18' });
+    await t.value(t.owner, path, 'POST', { from: '2026-10-01' });
+    const pin = { expectedFrom: '2026-10-01', effectiveTo: '2026-10-25' };
+    const before = await t.store.snapshot();
+    const audit = await t.store.readAudit();
+    for (const effectiveTo of ['2026-09-10', '2026-09-30', '2026-10-01', '2026-02-30', 'bad']) {
+      const r = await t.call(t.owner, path, 'DELETE', { ...pin, effectiveTo });
+      expect(r.status).toBe(400);
+      expect((await r.json()).error.code).toBe('INVALID_INPUT');
+    }
+    expect((await t.call(t.owner, path, 'DELETE', { ...pin, expectedFrom: 'bad' })).status).toBe(
+      400,
+    );
+    for (const effectiveTo of ['2026-09-30', '2026-10-01']) {
+      expect((await t.call(t.owner, path, 'DELETE', { effectiveTo })).status).toBe(400);
+    }
+    for (const absent of [
+      path.replace(team.id, crypto.randomUUID()),
+      path.replace(t.alice.id, crypto.randomUUID()),
+      path.replace(t.alice.id, t.bob.id),
+    ]) {
+      expect((await t.call(t.owner, absent, 'DELETE', pin)).status).toBe(404);
+      expect((await t.call(t.alice, absent, 'DELETE', pin)).status).toBe(403);
+    }
+    expect((await t.call(t.alice, path, 'DELETE', pin)).status).toBe(403);
+    expect((await t.call(undefined, path, 'DELETE', pin)).status).toBe(401);
+    expect(
+      (await t.call(t.owner, path, 'DELETE', { ...pin, expectedFrom: '2026-09-07' })).status,
+    ).toBe(409);
+    expect((await t.store.snapshot()).revision).toBe(before.revision);
+    expect(await t.store.readAudit()).toEqual(audit);
+    await t.value(t.admin, path, 'DELETE', pin);
+    const stale = { ...pin, effectiveTo: '2026-10-12' };
+    for (const next of [false, true]) {
+      if (next) await t.value(t.owner, path, 'POST', { from: '2026-11-01' });
+      const at = await t.store.snapshot();
+      const response = await t.call(t.owner, path, 'DELETE', stale);
+      expect(response.status).toBe(409);
+      expect((await response.json()).error).toMatchObject({
+        code: 'CONFLICT',
+        message: expect.stringMatching(/reload/i),
+      });
+      expect((await t.store.snapshot()).revision).toBe(at.revision);
+      expect(at.manifest.memberships.find((m) => m.from === pin.expectedFrom)?.to).toBe(
+        pin.effectiveTo,
+      );
+      expect(at.manifest.memberships.find((m) => m.from === '2026-09-07')?.to).toBe('2026-09-18');
+      expect(at.manifest.memberships.find((m) => m.from === '2026-11-01')?.to).toBeUndefined();
+      expect(at.manifest.grants).toEqual(before.manifest.grants);
+    }
+    // Existing, intentional API users can still shorten a closed interval when no row is pinned.
+    expect(await t.value(t.admin, path, 'DELETE', { effectiveTo: '2026-09-10' })).toMatchObject({
+      from: '2026-09-07',
+      to: '2026-09-10',
+    });
+  });
+  it('rechecks the selected row on a racing close, replays the winning key once, and accepts a leap-day boundary', async () => {
+    const t = testApp();
+    const team = await t.value(t.owner, '/api/organization/teams', 'POST', { name: 'Race' });
+    const path = `/api/organization/teams/${team.id}/members/${t.alice.id}`;
+    const expectedFrom = '2028-02-28';
+    await t.value(t.owner, path, 'POST', { from: expectedFrom });
+    const actors = [t.owner, t.admin] as const;
+    const keys = ['owner-end-once', 'admin-end-once'] as const;
+    const body = { expectedFrom, effectiveTo: '2028-02-29' };
+    const requests = await Promise.all(
+      actors.map((actor, i) => t.call(actor, path, 'DELETE', body, keys[i])),
+    );
+    expect(requests.map((r) => r.status).sort()).toEqual([200, 409]);
+    const winner = requests[0]?.status === 200 ? 0 : 1;
+    expect(await t.value(actors[winner], path, 'DELETE', body, keys[winner])).toEqual({
+      replayed: true,
+    });
+    expect((await t.store.readAudit()).filter((e) => e.action === 'team.member.end')).toHaveLength(
+      1,
+    );
+    const detail = await t.value(t.admin, `/api/organization/teams/${team.id}`);
+    expect(detail.members).toHaveLength(1);
+    expect(detail.members[0]).toMatchObject({ from: expectedFrom, to: '2028-02-29' });
+    expect((await t.call(t.owner, path, 'DELETE', { effectiveTo: '2028-03-01' })).status).toBe(404);
+  });
   it('archives and restores without board data loss, refuses active/pending timers', async () => {
     const t = testApp();
     const { w, a, ap } = await t.setup();

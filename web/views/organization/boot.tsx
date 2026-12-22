@@ -150,6 +150,7 @@ export async function bootOrganization(
     owner: initial.value.user.role === 'OWNER',
     ...(initial.value.user.legacyActor ? { legacyActor: initial.value.user.legacyActor } : {}),
     canManage: initial.value.admin || roster?.canGrant === true,
+    managerBoardRead: selected.canManage === true,
     actors,
   });
   setProjectRoutePrefix(prefix);

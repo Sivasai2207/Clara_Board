@@ -10,12 +10,13 @@ import { Announcer, Toasts } from '../components/toasts.js';
 import { tabTitle } from '../lib/format.js';
 import { applyTheme } from '../lib/theme.js';
 import { type Clara, ClaraContext, canChange, useClara } from '../state/context.js';
+import { canReadManagerBoard } from '../state/organization.js';
 import type { ViewEntry } from '../views/registry.js';
 import { Header } from './header.js';
 import { createKeys } from './keys.js';
 import { NewTicketDialog } from './new-ticket.js';
 import { Palette, PickerHost } from './palette.js';
-import { Banners, Locked, Waiting } from './screens.js';
+import { Banners, Locked, NeedsUnavailable, Waiting } from './screens.js';
 import { Shortcuts } from './shortcuts.js';
 import { NavSheet, Sidebar } from './sidebar.js';
 
@@ -43,12 +44,16 @@ function Shell({ views: all, panel: Panel }: Pick<AppProps, 'views' | 'panel'>) 
   const inWorkspace = store.workspace.value !== undefined;
   // The machine's projects, only from a server that lists them (D-166).
   const onMachine = store.machine.value;
+  const offersNeeds = canReadManagerBoard();
   const views = useMemo(
     () =>
       all.filter(
-        (view) => (view.workspace !== true || inWorkspace) && (view.machine !== true || onMachine),
+        (view) =>
+          (view.workspace !== true || inWorkspace) &&
+          (view.machine !== true || onMachine) &&
+          (view.name !== 'needs' || offersNeeds),
       ),
-    [all, inWorkspace, onMachine],
+    [all, inWorkspace, onMachine, offersNeeds],
   );
 
   useEffect(() => {
@@ -67,6 +72,7 @@ function Shell({ views: all, panel: Panel }: Pick<AppProps, 'views' | 'panel'>) 
   if (store.board.value === undefined) return <Waiting />;
 
   const route = router.route.value;
+  if (route.view === 'needs' && !offersNeeds) return <NeedsUnavailable />;
   const view = views.find((entry) => entry.name === route.view) ?? views[0];
   const View = view?.component;
   return (

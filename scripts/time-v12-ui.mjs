@@ -136,7 +136,7 @@ try {
     const initial = direct('time', 'report');
     const day = '2026-10-08';
     const existing = initial.logs.find((l) => l.date === day);
-    await p.getByRole('button', { name: new RegExp(`^${day} `) }).click();
+    await p.getByRole('button', { name: new RegExp(`${day}$`) }).click();
     await expect(p.locator('.time-selection')).toContainText('Thursday, October 8');
     await p.getByRole('button', { name: 'Add time', exact: true }).click();
     await expect(p.getByLabel('Study date')).toHaveValue(day);

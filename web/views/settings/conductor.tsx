@@ -14,6 +14,7 @@ import type { Config } from '../../client/types.js';
 import { Button, Mark } from '../../components/ui.js';
 import { ArrowUpIcon, CloseIcon, LockIcon, PlusIcon } from '../../icons.js';
 import type { Clara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
 import { InlineInput } from '../ticket/inline.js';
 import {
   changedRoutes,
@@ -166,63 +167,69 @@ export function Runs({ clara, config, locked }: { clara: Clara; config: Config; 
           ))}
         </div>
       </fieldset>
-      <fieldset class="settings-block settings-block-spaced">
-        <legend class="settings-label">Setup commands</legend>
-        <p class="settings-help" id="settings-setup-help">
-          Run in order in each new worktree before the agent starts, such as the install your
-          lockfile pins. A run whose setup fails stops there.
+      {organizationProject() ? (
+        <p class="settings-help">
+          Setup commands are not displayed or configured in the organization portal.
         </p>
-        <TrustNote />
-        {setup.length === 0 ? (
-          <p class="settings-empty">
-            No setup commands. Add the install your project needs, such as <code>npm ci</code>, or
-            the checks will run without it.
+      ) : (
+        <fieldset class="settings-block settings-block-spaced">
+          <legend class="settings-label">Setup commands</legend>
+          <p class="settings-help" id="settings-setup-help">
+            Run in order in each new worktree before the agent starts, such as the install your
+            lockfile pins. A run whose setup fails stops there.
           </p>
-        ) : (
-          <ol class="settings-run-setup">
-            {setup.map((command, index) => (
-              <li key={`${index}:${command}`} class="settings-run-setup-item">
-                <label class="visually-hidden" for={`settings-setup-${index}`}>
-                  Setup command {index + 1}
-                </label>
-                <InlineInput
-                  id={`settings-setup-${index}`}
-                  framed
-                  class="settings-mono"
-                  value={command}
-                  readOnly={locked}
-                  onSave={(next) => changeSetup(clara, command, next)}
-                />
-                {locked ? null : (
-                  <Button
-                    size="sm"
-                    kind="quiet"
-                    icon={<CloseIcon />}
-                    aria-label={`Remove the setup command ${command}`}
-                    onClick={() => void changeSetup(clara, command, undefined)}
+          <TrustNote />
+          {setup.length === 0 ? (
+            <p class="settings-empty">
+              No setup commands. Add the install your project needs, such as <code>npm ci</code>, or
+              the checks will run without it.
+            </p>
+          ) : (
+            <ol class="settings-run-setup">
+              {setup.map((command, index) => (
+                <li key={`${index}:${command}`} class="settings-run-setup-item">
+                  <label class="visually-hidden" for={`settings-setup-${index}`}>
+                    Setup command {index + 1}
+                  </label>
+                  <InlineInput
+                    id={`settings-setup-${index}`}
+                    framed
+                    class="settings-mono"
+                    value={command}
+                    readOnly={locked}
+                    onSave={(next) => changeSetup(clara, command, next)}
                   />
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-        {locked ? null : (
-          <div class="settings-add">
-            <label class="visually-hidden" for="settings-new-setup">
-              Add a setup command
-            </label>
-            <InlineInput
-              id="settings-new-setup"
-              framed
-              class="settings-mono"
-              value=""
-              clearOnSave
-              placeholder="Add a command, such as npm ci"
-              onSave={(command) => addSetup(clara, command)}
-            />
-          </div>
-        )}
-      </fieldset>
+                  {locked ? null : (
+                    <Button
+                      size="sm"
+                      kind="quiet"
+                      icon={<CloseIcon />}
+                      aria-label={`Remove the setup command ${command}`}
+                      onClick={() => void changeSetup(clara, command, undefined)}
+                    />
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+          {locked ? null : (
+            <div class="settings-add">
+              <label class="visually-hidden" for="settings-new-setup">
+                Add a setup command
+              </label>
+              <InlineInput
+                id="settings-new-setup"
+                framed
+                class="settings-mono"
+                value=""
+                clearOnSave
+                placeholder="Add a command, such as npm ci"
+                onSave={(command) => addSetup(clara, command)}
+              />
+            </div>
+          )}
+        </fieldset>
+      )}
     </Section>
   );
 }

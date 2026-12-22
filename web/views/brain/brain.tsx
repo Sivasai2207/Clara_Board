@@ -20,6 +20,7 @@ import { ViewTabs } from '../../components/view-tabs.js';
 import { PlusIcon, RefreshIcon, SearchIcon, SettingsIcon } from '../../icons.js';
 import { plural } from '../../lib/format.js';
 import { canChange, useClara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
 import { formatRoute } from '../../state/router.js';
 import { isRefusal } from '../../state/store.js';
 import { reducedMotion } from '../board/flip.js';
@@ -62,6 +63,8 @@ function browserStorage(): Storage | undefined {
 export function BrainView() {
   const clara = useClara();
   const { store, router } = clara;
+  const orgReadOnly = organizationProject() !== undefined;
+  const changes = !orgReadOnly && canChange(clara);
   const version = store.board.value?.version ?? '';
   const chosen = router.route.value.params.note;
   const [map, setMap] = useState<BrainMap | CallError>();
@@ -214,7 +217,7 @@ export function BrainView() {
     });
 
   const pull = async () => {
-    if (pulling) return;
+    if (!changes || pulling) return;
     setPulling(true);
     const result = await store.act<{ pulled: boolean; note: string }>(
       'brain.pull',
@@ -232,7 +235,7 @@ export function BrainView() {
 
   const [settingUp, setSettingUp] = useState(false);
   const setUp = async () => {
-    if (settingUp) return;
+    if (!changes || settingUp) return;
     setSettingUp(true);
     const result = await store.act<{ written: string[] }>('brain.init', {}, { quiet: true });
     setSettingUp(false);
@@ -279,7 +282,6 @@ export function BrainView() {
   }
 
   const notes = value.notes.length;
-  const changes = canChange(clara);
   const label = `The second brain of ${value.project.name}: ${plural(notes, 'note')} and ${plural(graph.edges.length, 'link')}. Every note is in the list of notes.`;
 
   return (
@@ -316,6 +318,9 @@ export function BrainView() {
         <span class="brain-count">
           {kept === undefined ? plural(notes, 'note') : `${kept.size} of ${plural(notes, 'note')}`}
         </span>
+        {orgReadOnly && (
+          <span class="brain-count">Brain notes are read-only in this organization.</span>
+        )}
         {changes ? (
           <Button size="sm" icon={<PlusIcon />} onClick={() => setNewShown(true)}>
             New note
@@ -347,7 +352,7 @@ export function BrainView() {
           It starts with a home note, the status, a note for each person, and a folder each for
           meetings, chats, phases and the days. Every chat on a ticket then reads what fits it, and
           leaves a note when its work is handed in.
-          {changes ? null : (
+          {changes || orgReadOnly ? null : (
             <>
               {' '}
               Run <code>npx clara brain init</code> in the project to start it.
@@ -431,6 +436,7 @@ export function BrainView() {
           {chosen === undefined ? null : (
             <NotePane
               path={chosen}
+              allowAuthoring={changes}
               wikilink={wikilink}
               graph={graph}
               notes={value.notes}
@@ -446,16 +452,18 @@ export function BrainView() {
           )}
         </div>
       )}
-      <NewNoteDialog
-        open={newShown}
-        onClose={() => setNewShown(false)}
-        onCreated={(path) => {
-          setNewShown(false);
-          setFresh(path);
-          setAgain((count) => count + 1);
-          openNote(path);
-        }}
-      />
+      {changes && (
+        <NewNoteDialog
+          open={newShown}
+          onClose={() => setNewShown(false)}
+          onCreated={(path) => {
+            setNewShown(false);
+            setFresh(path);
+            setAgain((count) => count + 1);
+            openNote(path);
+          }}
+        />
+      )}
     </div>
   );
 }

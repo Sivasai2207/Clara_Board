@@ -7,7 +7,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { Dialog } from '../components/dialog.js';
 import { DurationSelect, validDuration } from '../components/duration-select.js';
 import { Button, Field } from '../components/ui.js';
-import { actorName, PRIORITIES, priorityLabel, statusLabel } from '../lib/format.js';
+import { assigneeName, PRIORITIES, priorityLabel, statusLabel } from '../lib/format.js';
 import { typedCriteria } from '../lib/ticket-text.js';
 import { useClara } from '../state/context.js';
 import { organizationProject } from '../state/organization.js';
@@ -34,6 +34,7 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
   const [status, setStatus] = useState<'todo' | 'backlog'>(start.status ?? 'todo');
   const [epic, setEpic] = useState('');
   const [assignee, setAssignee] = useState('');
+  const unavailable = !!assignee && !store.board.value?.config.people.includes(assignee);
   const [estimate, setEstimate] = useState<number>();
   const [description, setDescription] = useState('');
   const [criteria, setCriteria] = useState('');
@@ -58,6 +59,13 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
     event.preventDefault();
     if (title.trim() === '') {
       setError({ message: 'A ticket needs a title.', hint: 'Say what is to be done in a line.' });
+      return;
+    }
+    if (organizationProject() && unavailable) {
+      setError({
+        message: 'This person is no longer available to assign.',
+        hint: 'Choose another person or Nobody.',
+      });
       return;
     }
     if (estimate !== undefined && !validDuration(estimate, 1000000)) {
@@ -199,13 +207,18 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
           <select
             id="new-assignee"
             class="select"
-            value={assignee}
+            value={unavailable ? 'unavailable' : assignee}
             onChange={(e) => setAssignee(e.currentTarget.value)}
           >
+            {unavailable && (
+              <option value="unavailable" disabled>
+                Previous selection is unavailable
+              </option>
+            )}
             <option value="">Nobody</option>
             {store.board.value?.config.people.map((id) => (
               <option key={id} value={id}>
-                {actorName(id)}
+                {assigneeName(store.board.value, id)}
               </option>
             ))}
           </select>

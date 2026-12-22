@@ -6,6 +6,7 @@ import {
   changedRoutes,
   changedSetup,
   limitStatuses,
+  mayEditOrganizationLimit,
   numberOf,
   ON_APPROVE_CHOICES,
   REVIEW_CHOICES,
@@ -23,6 +24,21 @@ const checks = [
 ];
 
 describe('the settings page', () => {
+  it('allows hosted limits only after signed-in human admin identity and active scope are confirmed', () => {
+    const active = { signedIn: true, archived: false };
+    expect(mayEditOrganizationLimit(true, 'owner', active)).toBe(true);
+    for (const who of [undefined, '', 'agent:claude'])
+      expect(mayEditOrganizationLimit(true, who, active)).toBe(false);
+    expect(mayEditOrganizationLimit(false, 'member', active)).toBe(false);
+    for (const account of [
+      undefined,
+      { signedIn: true },
+      { signedIn: false, archived: false },
+      { ...active, archived: true },
+      { ...active, canChange: false as const },
+    ])
+      expect(mayEditOrganizationLimit(true, 'owner', account)).toBe(false);
+  });
   it('offers every review mode the board knows, once each', () => {
     expect(REVIEW_CHOICES.map((choice) => choice.mode)).toEqual(['human', 'agent', 'gates']);
   });

@@ -14,7 +14,7 @@ import { Button } from '../../components/ui.js';
 import { CheckIcon, CloseIcon } from '../../icons.js';
 import { plural } from '../../lib/format.js';
 import { canChange, useClara } from '../../state/context.js';
-import { organizationProject } from '../../state/organization.js';
+import { canReadManagerBoard, organizationProject } from '../../state/organization.js';
 import { formatRoute } from '../../state/router.js';
 import { isRefusal } from '../../state/store.js';
 import { Line } from '../activity/line.js';
@@ -104,13 +104,13 @@ function FirstStepsList() {
   );
   const plans = useReading<{ plans: PlanSummary[] }>(clara, 'plans', 'plan.list', {}, version);
   if (board === undefined || hidden || idea === undefined || plans === undefined) return null;
-  const runs = store.runs.value;
   const { steps, show } = firstSteps({
     brief: !isRefusal(idea) && briefLine(idea.text) !== undefined,
     plans: isRefusal(plans) ? 0 : plans.plans.length,
     cards: board.tickets,
-    chats: store.chats.value?.chats.length ?? 0,
-    runs: runs === undefined || isRefusal(runs) ? 0 : runs.runs.length,
+    chats: store.chats.value?.chats ?? [],
+    hasTicketChat: store.chats.value?.hasTicketChat,
+    offersTicketChat: organizationProject() === undefined,
   });
   if (!show) return null;
   const next = steps.find((step) => !step.done)?.key;
@@ -231,7 +231,7 @@ function Head() {
 
 function Waiting() {
   const { store } = useClara();
-  const { asks, questions, reviews, mentions } = store.needs.value;
+  const { asks, questions, blockers, reviews, mentions } = store.needs.value;
   const asking = openFirst(store.chats.value?.chats ?? []).filter(
     (chat) => chat.state === 'waiting',
   ).length;
@@ -244,6 +244,11 @@ function Waiting() {
     {
       count: questions.length,
       words: (n: number) => `${plural(n, 'question')} to answer`,
+      view: 'needs' as const,
+    },
+    {
+      count: blockers.length,
+      words: (n: number) => `${plural(n, 'blocked ticket')} to check`,
       view: 'needs' as const,
     },
     {
@@ -593,7 +598,7 @@ export function ProjectHome() {
       <div class="ph-columns">
         <div class="ph-main">
           <div class="ph-pair">
-            <Waiting />
+            {canReadManagerBoard() && <Waiting />}
             <Working />
           </div>
           <SprintOrNext />
@@ -601,7 +606,7 @@ export function ProjectHome() {
         </div>
         <div class="ph-side">
           <ThisWeek />
-          {(!organizationProject() || organizationProject()?.canManage) && <Brain />}
+          {canReadManagerBoard() && <Brain />}
           <Recent />
         </div>
       </div>
