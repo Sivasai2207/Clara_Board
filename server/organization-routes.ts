@@ -53,6 +53,7 @@ import {
 } from '../library/organization/types.js';
 import type { Change } from '../library/storage/types.js';
 import { isJson, readBody } from './http.js';
+import { readLoginHistory } from './organization-login-history.js';
 
 export interface OrganizationRoutesContext {
   store(): Promise<OrgStore>;
@@ -175,6 +176,10 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
       return c.json({ ok: true, value });
     };
 
+  app.get(
+    '/api/organization/account/login-history',
+    read(async (_s, user, store) => ({ entries: await readLoginHistory(store, user) })),
+  );
   app.get(
     '/api/organization/overview',
     read(
