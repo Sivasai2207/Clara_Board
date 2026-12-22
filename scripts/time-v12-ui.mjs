@@ -142,7 +142,9 @@ try {
     await expect(p.getByLabel('Study date')).toHaveValue(day);
     await shot(p, 'selected_day_empty_dialog');
     await p.getByLabel('Ticket', { exact: true }).selectOption(existing.ticket);
-    await p.getByLabel('Duration', { exact: true }).fill('25m');
+    const duration = p.getByRole('group', { name: 'Duration', exact: true });
+    await duration.getByLabel('Hours', { exact: true }).selectOption('0');
+    await duration.getByLabel('Minutes', { exact: true }).selectOption('25');
     await p.getByLabel('Note', { exact: true }).fill('v1.2 UI test');
     await shot(p, 'selected_day_filled_before_submit');
     await p.getByRole('button', { name: 'Save time', exact: true }).click();
