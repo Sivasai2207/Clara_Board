@@ -4,8 +4,8 @@
  */
 
 import { useEffect, useState } from 'preact/hooks';
-import { duration } from '../../library/time/model.js';
 import { Dialog } from '../components/dialog.js';
+import { DurationSelect, validDuration } from '../components/duration-select.js';
 import { Button, Field } from '../components/ui.js';
 import { actorName, PRIORITIES, priorityLabel, statusLabel } from '../lib/format.js';
 import { typedCriteria } from '../lib/ticket-text.js';
@@ -34,7 +34,7 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
   const [status, setStatus] = useState<'todo' | 'backlog'>(start.status ?? 'todo');
   const [epic, setEpic] = useState('');
   const [assignee, setAssignee] = useState('');
-  const [estimate, setEstimate] = useState('');
+  const [estimate, setEstimate] = useState<number>();
   const [description, setDescription] = useState('');
   const [criteria, setCriteria] = useState('');
   const [error, setError] = useState<{ message: string; hint: string } | undefined>();
@@ -60,9 +60,8 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
       setError({ message: 'A ticket needs a title.', hint: 'Say what is to be done in a line.' });
       return;
     }
-    const min = duration(estimate);
-    if (estimate.trim() && (!min || !Number.isInteger(min) || min < 1 || min > 1000000)) {
-      setError({ message: 'Invalid time estimate.', hint: 'Use 2h 30m or minutes.' });
+    if (estimate !== undefined && !validDuration(estimate, 1000000)) {
+      setError({ message: 'Invalid time estimate.', hint: 'Choose at least one minute.' });
       return;
     }
     setBusy(true);
@@ -74,7 +73,7 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
         priority,
         status,
         description,
-        ...(estimate.trim() ? { estimate_minutes: min } : {}),
+        ...(estimate !== undefined ? { estimate_minutes: estimate } : {}),
         ...(type !== 'epic' && epic ? { epic } : {}),
         criteria: typedCriteria(criteria),
         ...(organizationProject() && assignee ? { assignee } : {}),
@@ -212,12 +211,14 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
           </select>
         </Field>
       )}
-      <Field id="new-estimate" label="Time estimate" hint="Optional, e.g. 2h 30m">
-        <input
+      <Field id="new-estimate-hours" label="Time estimate" hint="Optional">
+        <DurationSelect
           id="new-estimate"
-          class="input"
+          label="Time estimate"
           value={estimate}
-          onInput={(e) => setEstimate(e.currentTarget.value)}
+          onChange={setEstimate}
+          max={1000000}
+          optional
         />
       </Field>
       <Field id="new-description" label="Description" hint="Markdown. Optional.">
@@ -248,7 +249,11 @@ function Form({ start, onDone }: { start: NewTicket; onDone(): void }) {
         <Button kind="secondary" onClick={onDone}>
           Cancel
         </Button>
-        <Button kind="primary" type="submit" disabled={busy}>
+        <Button
+          kind="primary"
+          type="submit"
+          disabled={busy || (estimate !== undefined && !validDuration(estimate, 1000000))}
+        >
           {busy ? 'Adding…' : 'Add ticket'}
         </Button>
       </footer>
