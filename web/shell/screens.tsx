@@ -9,6 +9,7 @@ import { AlertIcon, InfoIcon, LockIcon } from '../icons.js';
 import { actorName, utcStamp } from '../lib/format.js';
 import { useClara } from '../state/context.js';
 import { organizationProject } from '../state/organization.js';
+import { formatRoute } from '../state/router.js';
 
 function Screen({
   icon,
@@ -73,6 +74,18 @@ export function Locked() {
       <p class="screen-text screen-quiet">
         Started the server again? Each run makes a new key, so use the new link.
       </p>
+    </Screen>
+  );
+}
+
+/** A direct link to a manager-only inbox in an otherwise accessible project. */
+export function NeedsUnavailable() {
+  return (
+    <Screen icon={<LockIcon size={20} />} title="Needs you is unavailable">
+      <p class="screen-text">Only project managers and organization admins can open this inbox.</p>
+      <a class="button button-primary" href={formatRoute({ view: 'home', params: {} })}>
+        Return to project home
+      </a>
     </Screen>
   );
 }
