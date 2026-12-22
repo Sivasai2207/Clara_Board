@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { hm } from '../../library/time/model.js';
 import { Button } from './ui.js';
 
@@ -25,22 +25,30 @@ export function DurationSelect({
 }) {
   const [custom, setCustom] = useState(false);
   const [customText, setCustomText] = useState('');
-  useEffect(() => {
-    if (value === undefined) {
-      setCustom(false);
-      setCustomText('');
-    }
-  }, [value]);
-  const finite = value !== undefined && Number.isFinite(value);
-  const hours = finite ? Math.floor(value / 60) : 0;
-  const lastMinutes = useRef(0);
-  if (finite) lastMinutes.current = value % 60;
-  if (value === undefined) lastMinutes.current = 0;
-  const minutes = lastMinutes.current;
+  // Native events can arrive before Preact repaints. Both selectors must use the latest parts,
+  // not the other selector's old render. Reconcile only when a new controlled value arrives.
+  const split = (
+    next: number | undefined,
+    previousMinutes = 0,
+  ): { hours: number | undefined; minutes: number } =>
+    next === undefined
+      ? { hours: undefined, minutes: 0 }
+      : Number.isFinite(next)
+        ? { hours: Math.floor(next / 60), minutes: next % 60 }
+        : { hours: Number.NaN, minutes: previousMinutes };
+  const observed = useRef(value);
+  const parts = useRef(split(value));
+  if (!Object.is(observed.current, value)) {
+    observed.current = value;
+    parts.current = split(value, parts.current.minutes);
+  }
+  const { hours, minutes } = parts.current;
+  const finite = hours !== undefined && Number.isFinite(hours);
   const maxHour = Math.floor(max / 60);
   const commonMax = Math.min(168, maxHour);
   const customAllowed = maxHour > commonMax;
-  const showCustom = customAllowed && value !== undefined && (custom || hours > commonMax);
+  const showCustom =
+    customAllowed && hours !== undefined && (custom || !finite || hours > commonMax);
   const invalid = value !== undefined && !validDuration(value, max);
   return (
     <fieldset class="duration-select" aria-label={label}>
@@ -51,17 +59,24 @@ export function DurationSelect({
             class="select"
             id={`${id}-hours`}
             aria-label="Hours"
-            value={showCustom ? 'other' : value === undefined ? '' : String(hours)}
+            value={showCustom ? 'other' : hours === undefined ? '' : String(hours)}
             disabled={disabled}
             onChange={(e) => {
               const picked = e.currentTarget.value;
               if (picked === 'other') {
                 setCustom(true);
-                setCustomText(finite ? String(hours) : '');
-                if (value === undefined) onChange(Number.NaN);
+                setCustomText(
+                  Number.isFinite(parts.current.hours) ? String(parts.current.hours) : '',
+                );
+                if (parts.current.hours === undefined) {
+                  parts.current.hours = Number.NaN;
+                  onChange(Number.NaN);
+                }
               } else {
                 setCustom(false);
-                onChange(Number(picked) * 60 + lastMinutes.current);
+                const h = Number(picked);
+                parts.current.hours = h;
+                onChange(h * 60 + parts.current.minutes);
               }
             }}
           >
@@ -73,7 +88,9 @@ export function DurationSelect({
                 {hour}
               </option>
             ))}
-            {!customAllowed && hours > commonMax && <option value={hours}>{hours}</option>}
+            {!customAllowed && hours !== undefined && hours > commonMax && (
+              <option value={hours}>{hours}</option>
+            )}
             {customAllowed && <option value="other">Custom hours…</option>}
           </select>
         </label>
@@ -83,12 +100,16 @@ export function DurationSelect({
             class="select"
             id={`${id}-minutes`}
             aria-label="Minutes"
-            value={value === undefined ? '' : String(minutes)}
+            value={hours === undefined ? '' : String(minutes)}
             disabled={disabled}
             onChange={(e) => {
               const picked = Number(e.currentTarget.value);
-              lastMinutes.current = picked;
-              if (finite || value === undefined) onChange(hours * 60 + picked);
+              parts.current.minutes = picked;
+              if (parts.current.hours === undefined) {
+                parts.current.hours = 0;
+                setCustom(false);
+              }
+              if (Number.isFinite(parts.current.hours)) onChange(parts.current.hours * 60 + picked);
               // A custom hour is still being corrected. Keep Save disabled until it is valid.
             }}
           >
@@ -120,11 +141,9 @@ export function DurationSelect({
               setCustom(true);
               setCustomText(input.value);
               const h = input.valueAsNumber;
-              onChange(
-                Number.isInteger(h) && h >= 0 && h <= maxHour
-                  ? h * 60 + lastMinutes.current
-                  : Number.NaN,
-              );
+              const valid = Number.isInteger(h) && h >= 0 && h <= maxHour;
+              parts.current.hours = valid ? h : Number.NaN;
+              onChange(valid ? h * 60 + parts.current.minutes : Number.NaN);
             }}
           />
         </label>
@@ -143,6 +162,7 @@ export function DurationSelect({
             aria-label={`Clear ${label.toLowerCase()}`}
             onClick={() => {
               setCustom(false);
+              parts.current = split(undefined);
               onChange(undefined);
               requestAnimationFrame(() => document.getElementById(`${id}-hours`)?.focus());
             }}
