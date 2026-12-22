@@ -1052,7 +1052,7 @@ export function Settings({ me }: { me: Me }) {
             <dt>Owner ID</dt>
             <dd>{r.data.ownerId}</dd>
             <dt>Access policy</dt>
-            <dd>Private, invite-only GitHub sign-in</dd>
+            <dd>Verified GitHub sign-in. Project access is assigned separately.</dd>
             <dt>Storage</dt>
             <dd>Server-managed private repository; no GitHub repository membership required.</dd>
             <dt>Security settings</dt>
