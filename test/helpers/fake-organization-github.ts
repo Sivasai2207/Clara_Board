@@ -144,7 +144,10 @@ export function fakeOrganizationGitHub(origin = 'https://clara.example.invalid')
         ) ||
         claims.iss !== '55' ||
         body.repository_ids?.[0] !== 4242 ||
-        body.permissions?.contents !== 'write'
+        body.permissions?.contents !== 'write' ||
+        body.permissions?.metadata !== 'read' ||
+        body.repository_ids.length !== 1 ||
+        Object.keys(body.permissions).length !== 2
       )
         return new Response(null, { status: 403 });
       return Response.json({
@@ -171,7 +174,7 @@ export function fakeOrganizationGitHub(origin = 'https://clara.example.invalid')
           id: 4242,
           full_name: repo,
           private: true,
-          permissions: { push: true, pull: true },
+          permissions: { push: false, pull: true },
         });
     }
     return github.fetch(
