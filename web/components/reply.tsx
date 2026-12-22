@@ -6,7 +6,9 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { Card } from '../client/types.js';
 import { afterSend } from '../lib/sent.js';
+import { answerTicket, commentOn } from '../state/actions.js';
 import { useClara } from '../state/context.js';
 import { Button } from './ui.js';
 
@@ -144,5 +146,31 @@ export function Reply(props: ReplyProps) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** A manually blocked ticket has no question to answer; its note must not resume work. */
+export function blockerQuestion(card: Card): string | undefined {
+  return card.blocked_question?.trim() || card.blocked_reason?.trim() || undefined;
+}
+
+export function BlockedReply({ card }: { card: Card }) {
+  const clara = useClara();
+  const answers = blockerQuestion(card) !== undefined;
+  const draft = `${answers ? 'answer' : 'status-note'}:${card.id}`;
+  return (
+    <Reply
+      key={draft}
+      draft={draft}
+      open={answers ? 'Answer and resume work' : 'Add status note'}
+      label={`${answers ? 'Answer' : 'Status note'} ${card.id}`}
+      placeholder={
+        answers
+          ? 'Your answer; the ticket goes back to work with it'
+          : 'Notes do not change status.'
+      }
+      send={answers ? 'Send and resume work' : 'Save note'}
+      onSend={(text) => (answers ? answerTicket(clara, card, text) : commentOn(clara, card, text))}
+    />
   );
 }
