@@ -224,6 +224,87 @@ describe('organization management routes and ACL', () => {
     expect((await t.call(t.bob, ap)).status).toBe(404);
     expect((await t.call(t.bob, bp)).status).toBe(200);
   });
+  it('reports direct and inherited grants and only offers authorized roster actions', async () => {
+    const t = testApp();
+    const { ap, bp, w } = await t.setup();
+    const row = async (caller: OrgUser, path: string, target: OrgUser) =>
+      (await t.value(caller, `${path}/members`)).members.find(
+        (member: { id: string }) => member.id === target.id,
+      );
+
+    expect(await row(t.owner, ap, t.manager)).toMatchObject({
+      role: 'MANAGER',
+      directRole: null,
+      inherited: true,
+      canEditDirectRole: false,
+      canRemoveDirectAccess: false,
+    });
+    expect(await row(t.owner, ap, t.owner)).toMatchObject({
+      role: 'OWNER',
+      directRole: null,
+      inherited: true,
+      canEditDirectRole: false,
+      canRemoveDirectAccess: false,
+    });
+    expect(await row(t.admin, `/api/workspaces/${w.id}`, t.alice)).toMatchObject({
+      directRole: null,
+      access: 'INHERITED',
+      inherited: true,
+      canEditDirectRole: false,
+      canRemoveDirectAccess: false,
+    });
+    expect(await row(t.manager, ap, t.alice)).toMatchObject({
+      directRole: 'MEMBER',
+      inherited: false,
+      canEditDirectRole: false,
+      canRemoveDirectAccess: true,
+    });
+    expect(await row(t.alice, ap, t.alice)).toMatchObject({
+      canEditDirectRole: false,
+      canRemoveDirectAccess: false,
+    });
+
+    await t.value(t.owner, `${ap}/members/${t.manager.id}`, 'PUT', { role: 'MEMBER' });
+    expect(await row(t.owner, ap, t.manager)).toMatchObject({
+      role: 'MANAGER',
+      directRole: 'MEMBER',
+      inherited: true,
+      canEditDirectRole: true,
+      canRemoveDirectAccess: true,
+    });
+    expect(await row(t.manager, ap, t.manager)).toMatchObject({
+      canEditDirectRole: false,
+      canRemoveDirectAccess: false,
+    });
+    await t.value(t.owner, `${ap}/members/${t.alice.id}`, 'PUT', { role: 'MANAGER' });
+    expect(await row(t.manager, ap, t.alice)).toMatchObject({
+      canEditDirectRole: false,
+      canRemoveDirectAccess: false,
+    });
+    await t.value(t.owner, `${ap}/members/${t.alice.id}`, 'PUT', { role: 'MEMBER' });
+    expect(await row(t.owner, ap, t.alice)).toMatchObject({
+      role: 'MEMBER',
+      directRole: 'MEMBER',
+    });
+
+    await t.value(t.owner, `${ap}/members/${t.manager.id}`, 'DELETE');
+    expect(await row(t.owner, ap, t.manager)).toMatchObject({
+      role: 'MANAGER',
+      directRole: null,
+      inherited: true,
+    });
+    expect((await t.call(t.manager, ap)).status).toBe(200);
+
+    await t.value(t.owner, ap, 'PATCH', { archived: true });
+    expect(await row(t.owner, ap, t.alice)).toMatchObject({
+      canEditDirectRole: false,
+      canRemoveDirectAccess: true,
+    });
+    await t.value(t.manager, `${ap}/members/${t.alice.id}`, 'DELETE');
+    expect(await row(t.owner, ap, t.alice)).toBeUndefined();
+    expect((await t.call(t.alice, ap)).status).toBe(404);
+    expect((await t.call(t.bob, bp)).status).toBe(200);
+  });
   it('uses verified GitHub identity invitation, explicit admin grant and protected owner; revokes and reinvites', async () => {
     const t = testApp();
     const { a, ap } = await t.setup();
