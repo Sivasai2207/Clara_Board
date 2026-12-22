@@ -12,13 +12,12 @@
 import type { TargetedKeyboardEvent, TargetedPointerEvent } from 'preact';
 import type { Card } from '../../client/types.js';
 import { knownFor, pullRequestTone, pullRequestWords } from '../../components/pull-request.js';
-import { Reply } from '../../components/reply.js';
+import { BlockedReply, blockerQuestion } from '../../components/reply.js';
 import { Chip, Hidden, Mark, Time } from '../../components/ui.js';
 import { CheckIcon, PriorityIcon } from '../../icons.js';
 import { liveLine } from '../../lib/events.js';
 import { actorName, isAgent, priorityLabel, statusLabel } from '../../lib/format.js';
 import { hueOf } from '../../lib/hue.js';
-import { answerTicket } from '../../state/actions.js';
 import { canChange, useClara } from '../../state/context.js';
 import { chatWords } from '../ticket/work.js';
 
@@ -159,26 +158,20 @@ export function BoardCard({ card, tabbable, lifted, drop, onKeyDown, onPointerDo
 function Question({ card }: { card: Card }) {
   const clara = useClara();
   const me = clara.store.me.value;
-  const question = card.blocked_question ?? card.blocked_reason;
+  const question = blockerQuestion(card);
   return (
     <div class="card-question">
       {question === undefined ? (
-        <p class="card-question-text">Blocked, with no question given.</p>
+        <p class="card-question-text">
+          Blocked, with no question given. A status note keeps it blocked.
+        </p>
       ) : (
         <p class="card-question-text">
           <Hidden>{card.id} asks: </Hidden>
           {question}
         </p>
       )}
-      {!canChange(clara) || me === undefined || isAgent(me) ? null : (
-        <Reply
-          draft={`answer:${card.id}`}
-          open="Answer"
-          label={`Answer ${card.id}`}
-          placeholder="Your answer"
-          onSend={(answer) => answerTicket(clara, card, answer)}
-        />
-      )}
+      {!canChange(clara) || me === undefined || isAgent(me) ? null : <BlockedReply card={card} />}
     </div>
   );
 }
