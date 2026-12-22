@@ -174,12 +174,16 @@ export function httpClient(options: HttpOptions): ClaraClient {
       let timer: unknown;
       let controller: AbortController | undefined;
 
-      const retry = () => {
-        if (closed) return;
+      const current = (mine: AbortController) =>
+        !closed && mine === controller && !mine.signal.aborted;
+      const retry = (mine: AbortController) => {
+        if (!current(mine)) return;
         follower.connection('offline');
         const wait = backoff[Math.min(tries, backoff.length - 1)] ?? 1000;
         tries++;
-        timer = later(open, wait);
+        timer = later(() => {
+          if (current(mine)) void open();
+        }, wait);
       };
 
       async function open(): Promise<void> {
@@ -194,9 +198,10 @@ export function httpClient(options: HttpOptions): ClaraClient {
             cache: 'no-store',
           });
         } catch {
-          if (!mine.signal.aborted) retry();
+          retry(mine);
           return;
         }
+        if (!current(mine)) return;
         if (options.organization && [401, 403, 404].includes(response.status)) {
           // Fresh authorization refused this project. Destroy previous DOM/store on scope exit.
           location.replace('/#/workspaces');
@@ -209,12 +214,13 @@ export function httpClient(options: HttpOptions): ClaraClient {
           return;
         }
         if (!response.ok || response.body === null) {
-          retry();
+          retry(mine);
           return;
         }
         /** The server ended this stream on purpose and asked for another (D-139). */
         let again = false;
         const parser = sseParser((event, data) => {
+          if (!current(mine)) return;
           if (event === 'again') {
             again = true;
             return;
@@ -228,7 +234,7 @@ export function httpClient(options: HttpOptions): ClaraClient {
           if (event === 'board') {
             tries = 0;
             follower.board(parsed as BoardValue);
-            follower.connection('live');
+            if (current(mine)) follower.connection('live');
           } else if (event === 'patch') follower.patch(parsed as Patch);
           else if (event === 'problem') follower.problem(parsed as BoardProblem);
         });
@@ -236,17 +242,19 @@ export function httpClient(options: HttpOptions): ClaraClient {
         try {
           for (;;) {
             const { done, value } = await reader.read();
-            if (done) break;
+            if (done || !current(mine)) break;
             parser.push(value);
           }
         } catch {
           // The stream broke; the reconnect below starts again from a whole board.
         }
-        if (mine.signal.aborted) return;
+        if (!current(mine)) return;
         if (again) {
           tries = 0;
-          timer = later(open, 0);
-        } else retry();
+          timer = later(() => {
+            if (current(mine)) void open();
+          }, 0);
+        } else retry(mine);
       }
 
       follower.connection('connecting');
