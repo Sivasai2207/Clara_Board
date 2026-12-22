@@ -154,7 +154,31 @@ describe('session.list', () => {
     await board.local.set('sessions/broken.json', '{ not json');
     const { value, warnings } = await board.run(sessionList, PERSON);
     expect(value.chats.map((chat) => chat.id)).toEqual([FIRST]);
+    expect(value.hasTicketChat).toBe(false);
     expect(warnings.join('\n')).toContain('sessions/broken.json');
+  });
+
+  it('keeps the checkout-wide ticket-chat fact through display limits, filters, and board-only history', async () => {
+    const board = testBoard();
+    const ticket = await board.create('Old ticket chat');
+    const store = chatStore(board.local);
+    const before = await board.run(sessionList, PERSON);
+    expect(before.value.hasTicketChat).toBe(false);
+    await board.run(sessionBegin, AGENT, begin(FIRST, ticket));
+    await board.run(sessionEnd, AGENT, { chat: FIRST });
+    const onlyEnded = await board.run(sessionList, PERSON, { live: true });
+    expect(onlyEnded.value).toMatchObject({ chats: [], hasTicketChat: true });
+    const started = (await board.run(sessionBegin, PERSON, begin(SECOND))).value.chat;
+    for (let count = 1; count <= 501; count++) {
+      if (count > 1) await store.save({ ...started, id: `01Z${String(count).padStart(23, '0')}` });
+      if (![99, 100, 101, 501].includes(count)) continue;
+      const page = await board.run(sessionList, PERSON, { limit: 100 });
+      expect(page.value.hasTicketChat).toBe(true);
+      expect(page.value.chats.some((chat) => chat.role === 'ticket')).toBe(count < 100);
+    }
+    const filtered = await board.run(sessionList, PERSON, { limit: 1, live: true });
+    expect(filtered.value.hasTicketChat).toBe(true);
+    expect(filtered.value.chats.map((chat) => chat.role)).toEqual(['board']);
   });
 
   it('lists nothing on a board with no local folder', async () => {
