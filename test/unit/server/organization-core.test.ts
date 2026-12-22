@@ -12,6 +12,12 @@ import {
 } from '../../../library/organization/types.js';
 import { memoryStorage } from '../../../library/storage/memory.js';
 import { orgBoardSession } from '../../../server/organization-board.js';
+import { readLoginHistory } from '../../../server/organization-login-history.js';
+import {
+  readWaiting,
+  waitingIdentity,
+  waitingView,
+} from '../../../server/organization-onboarding.js';
 import { acceptIdentity, sessionUser } from '../../../server/organization-session.js';
 
 async function fixture() {
@@ -172,6 +178,56 @@ describe('organization core threat cases', () => {
         f.pid,
       ),
     ).toThrow();
+  });
+  it('keeps a capped private sign-in history and migrates the previous timestamp on first sign-in', async () => {
+    const f = await fixture();
+    const legacyAt = '2026-01-01T00:00:00.000Z';
+    await f.store.transact(f.owner.id, 'fixture', f.owner.id, undefined, {}, (_s, u) => {
+      u.lastLoginAt = legacyAt;
+      return { result: true };
+    });
+    const owner = (await f.store.snapshot()).manifest.users.find((u) => u.id === f.owner.id);
+    if (!owner) throw Error('Missing fixture owner');
+    expect(await readLoginHistory(f.store, owner)).toEqual([
+      { at: legacyAt, action: 'session.login' },
+    ]);
+    const login = { id: '1', login: 'owner', name: 'Owner' };
+    let current = await acceptIdentity(f.store, login);
+    expect((await readLoginHistory(f.store, current)).at(-1)?.at).toBe(legacyAt);
+    for (let i = 0; i < 23; i++) current = await acceptIdentity(f.store, login);
+    const history = await readLoginHistory(f.store, current);
+    expect(history).toHaveLength(20);
+    expect(history[0]?.at).toBe(current.lastLoginAt);
+    expect(history.map((e) => e.at)).toEqual(
+      history
+        .map((e) => e.at)
+        .sort()
+        .reverse(),
+    );
+    expect(await readLoginHistory(f.store, f.employee)).toEqual([]);
+  });
+  it('matches waiting proofs by ID, refuses expired and suspended invites and expires on the hour', async () => {
+    const f = await fixture();
+    const s = await f.store.snapshot();
+    const invite = s.manifest.users.find((u) => u.id === f.invited.id);
+    if (!invite) throw Error('Missing fixture invite');
+    const identity = { id: invite.githubId, login: 'renamed-dana', name: 'Dana' };
+    const now = Date.now();
+    const pending = waitingIdentity(identity, now);
+    expect(readWaiting(pending, now + 3599999)).toEqual(pending);
+    expect(readWaiting(pending, now + 3600000)).toBeUndefined();
+    expect(waitingView(s, identity, new Date(now)).canCompleteOnboarding).toBe(true);
+    expect(waitingView(s, { ...identity, id: '4' }, new Date(now)).canCompleteOnboarding).toBe(
+      false,
+    );
+    expect(
+      waitingView(s, identity, new Date(invite.inviteExpires ?? '')).canCompleteOnboarding,
+    ).toBe(false);
+    invite.status = 'SUSPENDED';
+    expect(waitingView(s, identity, new Date(now)).canCompleteOnboarding).toBe(false);
+    await expect(
+      acceptIdentity(f.store, { id: '1', login: 'owner', name: 'Owner' }, true),
+    ).rejects.toMatchObject({ code: 'NO_ACCESS' });
   });
   it('validates immutable identity, invite acceptance, rename, suspension and auth version', async () => {
     const f = await fixture();
