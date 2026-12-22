@@ -226,8 +226,82 @@ describe('organization core threat cases', () => {
     invite.status = 'SUSPENDED';
     expect(waitingView(s, identity, new Date(now)).canCompleteOnboarding).toBe(false);
     await expect(
-      acceptIdentity(f.store, { id: '1', login: 'owner', name: 'Owner' }, true),
+      acceptIdentity(f.store, { id: '1', login: 'owner', name: 'Owner' }, 'invitation'),
     ).rejects.toMatchObject({ code: 'NO_ACCESS' });
+  });
+  it('registers a verified GitHub identity only via OAuth and deduplicates concurrent sign-ins', async () => {
+    const f = await fixture();
+    const identity = { id: '99', login: 'unassigned', name: 'New Clara user' };
+    await expect(acceptIdentity(f.store, identity, 'invitation')).rejects.toMatchObject({
+      code: 'NO_ACCESS',
+    });
+    const [a, b] = await Promise.all([
+      acceptIdentity(f.store, identity, 'oauth'),
+      acceptIdentity(f.store, identity, 'oauth'),
+    ]);
+    expect(a.id).toBe(b.id);
+    expect(b).toMatchObject({ role: 'USER', status: 'ACTIVE', githubId: identity.id });
+    expect(b.lastLoginAt).toBeTruthy();
+    const s = await f.store.snapshot();
+    expect(s.manifest.users.filter((u) => u.githubId === identity.id)).toHaveLength(1);
+    expect(s.manifest.grants.some((g) => g.userId === b.id)).toBe(false);
+    expect(canWorkspace(s, b, f.wid)).toBe(false);
+    expect(canProject(s, b, f.pid)).toBe(false);
+    expect(await readLoginHistory(f.store, b)).toHaveLength(2);
+  });
+  it('refuses expired and suspended identities even in OAuth registration mode', async () => {
+    const f = await fixture();
+    const identity = { id: f.invited.githubId, login: f.invited.login, name: f.invited.name };
+    await f.store.transact(f.owner.id, 'fixture.expire', f.invited.id, undefined, {}, (s) => {
+      const invited = s.manifest.users.find((u) => u.id === f.invited.id);
+      if (!invited) throw Error('missing invite');
+      invited.inviteExpires = '2000-01-01T00:00:00.000Z';
+      return { result: true };
+    });
+    await expect(acceptIdentity(f.store, identity, 'oauth')).rejects.toMatchObject({
+      code: 'NO_ACCESS',
+    });
+    await f.store.transact(f.owner.id, 'fixture.suspend', f.invited.id, undefined, {}, (s) => {
+      const invited = s.manifest.users.find((u) => u.id === f.invited.id);
+      if (!invited) throw Error('missing invite');
+      invited.status = 'SUSPENDED';
+      return { result: true };
+    });
+    await expect(acceptIdentity(f.store, identity, 'oauth')).rejects.toMatchObject({
+      code: 'NO_ACCESS',
+    });
+    expect(
+      (await f.store.snapshot()).manifest.users.filter((u) => u.githubId === identity.id),
+    ).toHaveLength(1);
+  });
+  it('reserves the final account slots for invitations without blocking existing logins', async () => {
+    const f = await fixture();
+    await f.store.transact(f.owner.id, 'fixture.capacity', f.owner.id, undefined, {}, (s) => {
+      while (s.manifest.users.length < 450) {
+        const index = s.manifest.users.length;
+        s.manifest.users.push({
+          id: crypto.randomUUID(),
+          githubId: String(1000 + index),
+          login: `person-${index}`,
+          name: 'Unassigned person',
+          role: 'USER',
+          status: 'ACTIVE',
+          authVersion: 1,
+          createdAt: f.owner.createdAt,
+        });
+      }
+      return { result: true };
+    });
+    await expect(
+      acceptIdentity(f.store, { id: '99', login: 'new', name: 'New' }, 'oauth'),
+    ).rejects.toMatchObject({
+      code: 'NO_ACCESS',
+      message: expect.stringContaining('registration is full'),
+    });
+    expect(
+      (await acceptIdentity(f.store, { id: '1', login: 'owner', name: 'Owner' }, 'oauth')).id,
+    ).toBe(f.owner.id);
+    expect((await f.store.snapshot()).manifest.users).toHaveLength(450);
   });
   it('validates immutable identity, invite acceptance, rename, suspension and auth version', async () => {
     const f = await fixture();
