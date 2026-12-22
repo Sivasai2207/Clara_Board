@@ -53,7 +53,9 @@ test('a morning on the board by keyboard alone', async ({ page, board }) => {
   await page.keyboard.press('n');
   await expect(page.locator('#clara-main')).toHaveAccessibleName(/needs you/i);
   // The page is named before its list has loaded; a person waits for it before tabbing.
-  await expect(page.locator('#clara-main').getByText('Answer and resume work', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('#clara-main').getByText('Answer and resume work', { exact: true }),
+  ).toBeVisible();
   await tabTo(page, 'Answer and resume work');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('textbox', { name: 'Answer PAY-6' })).toBeFocused();
