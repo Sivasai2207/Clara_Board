@@ -182,13 +182,7 @@ export function People({ me }: { me: Me }) {
       encode(status),
     refresh,
   );
-  const rows =
-    r.data?.filter(
-      (u) =>
-        (!status || u.status === status) &&
-        (!role || u.role === role) &&
-        [u.name, u.login, u.status, u.role].join(' ').toLowerCase().includes(query.toLowerCase()),
-    ) ?? [];
+  const rows = r.data ?? [];
   return (
     <>
       <Heading
@@ -212,13 +206,23 @@ export function People({ me }: { me: Me }) {
       )}
       <section class="org-surface">
         <div class="org-filters">
-          <Search value={query} onChange={setQuery} label="Search people" />
+          <Search
+            value={query}
+            onChange={(value) => {
+              setOffset(0);
+              setQuery(value);
+            }}
+            label="Search people"
+          />
           <label class="org-filter">
             Status
             <select
               class="select"
               value={status}
-              onChange={(e) => setStatus(e.currentTarget.value)}
+              onChange={(e) => {
+                setOffset(0);
+                setStatus(e.currentTarget.value);
+              }}
             >
               <option value="">All statuses</option>
               {['ACTIVE', 'INVITED', 'SUSPENDED'].map((s) => (
@@ -228,7 +232,14 @@ export function People({ me }: { me: Me }) {
           </label>
           <label class="org-filter">
             Role
-            <select class="select" value={role} onChange={(e) => setRole(e.currentTarget.value)}>
+            <select
+              class="select"
+              value={role}
+              onChange={(e) => {
+                setOffset(0);
+                setRole(e.currentTarget.value);
+              }}
+            >
               <option value="">All roles</option>
               {['OWNER', 'ADMIN', 'USER'].map((s) => (
                 <option key={s} value={s}>
@@ -288,8 +299,12 @@ export function People({ me }: { me: Me }) {
         done={(value) => {
           setSpec(undefined);
           setRefresh((n) => n + 1);
-          const result = value as { id?: unknown } | null;
+          const result = value as { id?: unknown; login?: unknown } | null;
           setInvitedId(typeof result?.id === 'string' ? result.id : undefined);
+          setOffset(0);
+          setStatus('');
+          setRole('');
+          setQuery(typeof result?.login === 'string' ? result.login : '');
           setNotice('User added with no project access. Choose Edit access to assign projects.');
           setLinkOpen(true);
           setLinkStatus('');
