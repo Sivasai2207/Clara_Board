@@ -5,9 +5,11 @@
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
+    "allowImportingTsExtensions": true,
     "strict": false,
     "noImplicitAny": false,
-    "lib": ["ES2023"]
+    // Playwright evaluation callbacks run in the browser, not the Node.js script host.
+    "lib": ["ES2023", "DOM"]
   },
   "include": ["scripts/**/*.mjs", "plugin/**/*.mjs"],
   "exclude": ["node_modules", "dist"]

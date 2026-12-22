@@ -316,7 +316,7 @@ export function parseQuery(input: string): ParseResult {
     };
   }
   const lexed = lex(input);
-  if (!lexed.ok) return lexed;
+  if (lexed.ok === false) return lexed;
   const state: State = { input, tokens: lexed.tokens, at: 0, end: 0, split: false };
   const filter = parseOr(state, 0);
   if (filter === undefined) return { ok: false, error: state.error as QueryError };
@@ -343,7 +343,7 @@ export function parseQuery(input: string): ParseResult {
  */
 export function mustParseQuery(input: string): Query {
   const result = parseQuery(input);
-  if (result.ok) return result.query;
+  if (result.ok === true) return result.query;
   const { message, position, length, suggestion } = result.error;
   const details: Record<string, unknown> = { query: input, position, length };
   let hint = 'The query language is described in docs/QUERY.md.';
