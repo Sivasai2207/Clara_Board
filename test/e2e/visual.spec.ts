@@ -64,6 +64,9 @@ async function shoot(page: Page, name: string): Promise<void> {
       for (const element of document.querySelectorAll<HTMLElement>(sameWidth)) {
         element.textContent = 'Jan 1 – Jan 14';
       }
+      // The hidden time still occupies space beside the live caption ("just now" vs "1 min ago").
+      for (const time of document.querySelectorAll('.card-live-time time'))
+        time.textContent = 'just now';
       for (const element of document.querySelectorAll<HTMLElement | SVGElement>(dates)) {
         element.style.setProperty('visibility', 'hidden', 'important');
       }
