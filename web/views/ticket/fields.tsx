@@ -5,12 +5,13 @@
  * that cannot be changed every field is plain text.
  */
 import { type ComponentChildren, Fragment } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { TICKET_TYPES } from '../../../library/model/types.js';
-import { duration, hm } from '../../../library/time/model.js';
+import { hm } from '../../../library/time/model.js';
 import type { Card } from '../../client/types.js';
+import { DurationSelect, validDuration } from '../../components/duration-select.js';
 import { PullRequest } from '../../components/pull-request.js';
-import { Chip, Hidden, Mark } from '../../components/ui.js';
+import { Button, Chip, Hidden, Mark } from '../../components/ui.js';
 import { CloseIcon, PriorityIcon, StatusIcon } from '../../icons.js';
 import { actorName, isAgent, priorityLabel, shortDate, statusLabel } from '../../lib/format.js';
 import { openPicker, type PickerKind, takeWhy, updateTicket } from '../../state/actions.js';
@@ -91,6 +92,80 @@ function saveField(
   // A reason typed on the page goes with a change of plan: the sprint, the points.
   const why = field === 'sprint' || field === 'points' ? takeWhy(clara, front.id) : {};
   return updateTicket(clara, front.id, { [field]: value, ...why }, shown, said);
+}
+
+/** Edit the two parts as one duration, with one atomic ticket update on Save. */
+function EstimateField({ front, live }: { front: Front; live: boolean }) {
+  const clara = useClara();
+  const [draft, setDraft] = useState(front.estimate_minutes);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [reset, setReset] = useState(0);
+  useEffect(() => {
+    if (!dirty) setDraft(front.estimate_minutes);
+  }, [front.estimate_minutes, dirty]);
+  if (!live)
+    return (
+      <Value text={front.estimate_minutes === undefined ? undefined : hm(front.estimate_minutes)} />
+    );
+  const focusHours = () =>
+    requestAnimationFrame(() =>
+      document.getElementById(`${front.id}-estimate_minutes-hours`)?.focus(),
+    );
+  const cancel = () => {
+    setDraft(front.estimate_minutes);
+    setDirty(false);
+    setReset((n) => n + 1);
+    focusHours();
+  };
+  async function save() {
+    if (busy || !dirty || (draft !== undefined && !validDuration(draft, 1000000))) return;
+    setBusy(true);
+    const saved = await saveField(
+      clara,
+      front,
+      'estimate_minutes',
+      draft ?? null,
+      'Time estimate updated.',
+    );
+    setBusy(false);
+    if (saved) {
+      setDirty(false);
+      focusHours();
+    }
+  }
+  return (
+    <div class="duration-inline">
+      <DurationSelect
+        key={reset}
+        id={`${front.id}-estimate_minutes`}
+        label="Time estimate"
+        value={draft}
+        onChange={(value) => {
+          setDraft(value);
+          setDirty(!Object.is(value, front.estimate_minutes));
+        }}
+        max={1000000}
+        optional
+        disabled={busy}
+      />
+      {dirty && (
+        <div class="duration-actions">
+          <Button
+            size="sm"
+            kind="primary"
+            disabled={busy || (draft !== undefined && !validDuration(draft, 1000000))}
+            onClick={() => void save()}
+          >
+            Save estimate
+          </Button>
+          <Button size="sm" disabled={busy} onClick={cancel}>
+            Cancel estimate
+          </Button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function Labels({ front, live, known }: { front: Front; live: boolean; known: readonly string[] }) {
@@ -416,22 +491,8 @@ export function Fields({ front, live }: { front: Front; live: boolean }) {
           }
         />
       </Row>
-      <Row label="Time estimate" htmlFor={field('estimate_minutes')}>
-        <InlineInput
-          id={field('estimate_minutes')}
-          value={front.estimate_minutes === undefined ? '' : hm(front.estimate_minutes)}
-          placeholder="2h 30m"
-          readOnly={!live}
-          onSave={(value) =>
-            saveField(
-              clara,
-              front,
-              'estimate_minutes',
-              value.trim() === '' ? null : (duration(value) ?? -1),
-              'Time estimate updated.',
-            )
-          }
-        />
+      <Row label="Time estimate">
+        <EstimateField key={front.id} front={front} live={live} />
       </Row>
       <TicketTimeValues id={front.id} estimate={front.estimate_minutes} />
       <Row label="Labels">
