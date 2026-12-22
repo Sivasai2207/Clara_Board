@@ -52,6 +52,7 @@ async function planning(idea = IDEA): Promise<Planning> {
   const log = join(home, 'fake-agent.jsonl');
   const env = { CLARA_HOME: home, FAKE_AGENT_LOG: log };
   await s.ok(['init', '--yes', '--key', 'LUN'], { env });
+  await s.ok(['config', 'routing', JSON.stringify([{ agent: 'claude' }])], { env });
   if (idea !== '') await s.ok(['idea', '--from', '-'], { env, stdin: idea });
   await s.ok(['trust', '--yes'], { env });
   const clara: Planning['clara'] = (args, mode = 'propose', extra = {}) =>
