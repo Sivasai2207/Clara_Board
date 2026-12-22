@@ -513,7 +513,18 @@ try {
   expect(await readEstimate()).toBe(397);
   await alice.getByRole('button', { name: 'Cancel estimate', exact: true }).click();
   await expectDuration(alice, 'Time estimate', 397);
-  await chooseDuration(alice, 'Time estimate', 1);
+  // Dispatch both native changes in one browser turn: the second must retain the first
+  // even when Preact has not rendered the intermediate controlled value yet.
+  await durationGroup(alice, 'Time estimate').evaluate((group) => {
+    const hours = group.querySelector<HTMLSelectElement>('select[aria-label="Hours"]');
+    const minutes = group.querySelector<HTMLSelectElement>('select[aria-label="Minutes"]');
+    if (!hours || !minutes) throw Error('Missing duration selectors');
+    hours.value = '0';
+    hours.dispatchEvent(new Event('change', { bubbles: true }));
+    minutes.value = '1';
+    minutes.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expectDuration(alice, 'Time estimate', 1);
   await shot(alice, '22a_mobile_estimate_before_save');
   await alice.getByRole('button', { name: 'Save estimate', exact: true }).click();
   await expect.poll(readEstimate).toBe(1);
