@@ -218,6 +218,7 @@ export function People({ me }: { me: Me }) {
             Status
             <select
               class="select"
+              aria-label="Status"
               value={status}
               onChange={(e) => {
                 setOffset(0);
@@ -234,6 +235,7 @@ export function People({ me }: { me: Me }) {
             Role
             <select
               class="select"
+              aria-label="Role"
               value={role}
               onChange={(e) => {
                 setOffset(0);
