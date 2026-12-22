@@ -518,6 +518,16 @@ describe('organization management routes and ACL', () => {
       projectIds: [a.id],
       requireNew: true,
     });
+    const defaultDirectory = await t.value(t.admin, '/api/organization/users');
+    expect(defaultDirectory).toContainEqual(
+      expect.objectContaining({ id: entry.id, login: 'new-user', status: 'INVITED' }),
+    );
+    const filteredDirectory = await t.value(
+      t.admin,
+      '/api/organization/users?q=new-user&status=INVITED',
+    );
+    expect(filteredDirectory).toHaveLength(1);
+    expect(filteredDirectory[0].id).toBe(entry.id);
     const pendingRoster = await t.value(t.admin, `${ap}/members`);
     expect(pendingRoster.members).toContainEqual(
       expect.objectContaining({ id: entry.id, status: 'INVITED', directRole: 'MEMBER' }),
