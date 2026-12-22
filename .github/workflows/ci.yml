@@ -32,5 +32,15 @@ jobs:
       - run: npm run build
       - run: npm run docs -- --check
       - run: npm test -- test/integration/hosted-workspace.test.ts test/integration/hosted-time.test.ts test/integration/hosted-build.test.ts test/unit/time-tracking.test.ts test/unit/server/hosted.test.ts
-      - run: npm test -- test/integration/hosted-organization.test.ts test/integration/organization-mcp.test.ts test/unit/server/organization-core.test.ts test/unit/server/organization-identity.test.ts test/unit/server/organization-routes.test.ts test/unit/organization-effort.test.ts test/unit/organization-migration.test.ts
+      - run: npm test -- test/integration/hosted-organization.test.ts test/integration/organization-mcp.test.ts test/unit/server/organization-core.test.ts test/unit/server/organization-identity.test.ts test/unit/server/organization-idle.test.ts test/unit/server/organization-routes.test.ts test/unit/organization-effort.test.ts test/unit/organization-migration.test.ts
       - run: npm test
+      - name: Install Chromium for hosted browser acceptance
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Verify hosted organization workflows in Chromium
+        timeout-minutes: 12
+        env:
+          SCREEN_DIR: ${{ runner.temp }}/clara-organization-proof
+        run: |
+          export CLARA_CHROMIUM="$(node -e "process.stdout.write(require('@playwright/test').chromium.executablePath())")"
+          npx --no-install tsx scripts/organization-browser-proof.ts
+          SCREEN_DIR="$SCREEN_DIR/session" npx --no-install tsx scripts/organization-idle-browser-proof.ts

@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { AuditEvent, Grant } from '../../../library/organization/types.js';
 import { hm } from '../../../library/time/model.js';
+import { Dialog } from '../../components/dialog.js';
 import { Button, EmptyState } from '../../components/ui.js';
 import {
   encode,
@@ -60,7 +61,7 @@ export function Overview() {
         actions={
           <>
             <a class="button button-secondary" href="/#/organization/people">
-              Invite user
+              Add user
             </a>
             <a class="button button-primary" href="/#/workspaces">
               Manage workspaces
@@ -120,62 +121,51 @@ export function Overview() {
     </>
   );
 }
-function invite(me: Me, workspaces: WorkspaceCard[]): FormSpec {
-  const projects = workspaces.flatMap((w) =>
-    w.projects
-      .filter((p) => !p.archived && !w.archived)
-      .map((p) => ({ value: p.id, label: w.name + ' / ' + p.name })),
-  );
+function invite(): FormSpec {
   return {
-    title: 'Invite user',
+    title: 'Add user',
     description:
-      'Invite the verified GitHub account. Access activates when that exact account signs in. No repository access is required.',
-    label: 'Create invitation',
+      'Add a verified GitHub account without workspace or project access. You can grant access separately and share the Clara sign-in link.',
+    label: 'Add user',
     fields: [
       {
         id: 'githubLogin',
-        label: 'GitHub login',
+        label: 'GitHub username',
         required: true,
-        hint: 'Double-check the exact GitHub login before inviting.',
-      },
-      {
-        id: 'role',
-        label: 'Organization role',
-        options: [
-          { value: 'USER', label: 'User' },
-          ...(me.user.role === 'OWNER' ? [{ value: 'ADMIN', label: 'Admin' }] : []),
-        ],
-      },
-      {
-        id: 'projectId',
-        label: 'Initial project (optional)',
-        options: [{ value: '', label: 'None – assign later' }, ...projects],
-      },
-      {
-        id: 'workspaceId',
-        label: 'Initial workspace (optional)',
-        options: [
-          { value: '', label: 'None – assign later' },
-          ...workspaces.filter((w) => !w.archived).map((w) => ({ value: w.id, label: w.name })),
-        ],
+        hint: 'Use the exact username from their GitHub profile.',
       },
     ],
     submit: mutation(org + '/users', 'POST', (v) => ({
       githubLogin: v.githubLogin?.trim(),
-      role: v.role,
-      projectIds: v.projectId ? [v.projectId] : [],
-      workspaceIds: v.workspaceId ? [v.workspaceId] : [],
+      role: 'USER',
+      projectIds: [],
+      workspaceIds: [],
     })),
   };
 }
-export function People({ me }: { me: Me }) {
+export function People() {
   const [refresh, setRefresh] = useState(0),
     [query, setQuery] = useState(''),
     [status, setStatus] = useState(''),
     [role, setRole] = useState(''),
     [offset, setOffset] = useState(0),
     [spec, setSpec] = useState<FormSpec>(),
-    [notice, setNotice] = useState('');
+    [notice, setNotice] = useState(''),
+    [linkOpen, setLinkOpen] = useState(false),
+    [linkStatus, setLinkStatus] = useState('');
+  const signInLink = new URL('/', location.origin).href;
+  function showLink() {
+    setLinkStatus('');
+    setLinkOpen(true);
+  }
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(signInLink);
+      setLinkStatus('Link copied.');
+    } catch {
+      setLinkStatus('Clipboard unavailable. Select the link and copy it manually.');
+    }
+  }
   const r = useResource<UserRow[]>(
     org +
       '/users?limit=50&offset=' +
@@ -188,7 +178,6 @@ export function People({ me }: { me: Me }) {
       encode(status),
     refresh,
   );
-  const w = useResource<WorkspaceCard[]>('/api/workspaces');
   const rows =
     r.data?.filter(
       (u) =>
@@ -200,11 +189,16 @@ export function People({ me }: { me: Me }) {
     <>
       <Heading
         title="People"
-        description="Invite GitHub users and manage organization roles and project access."
+        description="Add GitHub users and manage organization roles and project access."
         actions={
-          <Button kind="primary" onClick={() => setSpec(invite(me, w.data ?? []))}>
-            Invite user
-          </Button>
+          <>
+            <Button kind="secondary" onClick={showLink}>
+              Copy sign-in link
+            </Button>
+            <Button kind="primary" onClick={() => setSpec(invite())}>
+              Add user
+            </Button>
+          </>
         }
       />
       {notice && (
@@ -281,9 +275,39 @@ export function People({ me }: { me: Me }) {
         done={() => {
           setSpec(undefined);
           setRefresh((n) => n + 1);
-          setNotice('Invitation created. The account can accept by signing in.');
+          setNotice('User added. Grant workspace or project access separately under Manage.');
+          setLinkOpen(true);
+          setLinkStatus('');
         }}
       />
+      <Dialog
+        open={linkOpen}
+        title="Share Clara’s sign-in link"
+        onClose={() => setLinkOpen(false)}
+        footer={
+          <>
+            <Button onClick={() => setLinkOpen(false)}>Done</Button>
+            <Button kind="primary" onClick={() => void copyLink()}>
+              Copy sign-in link
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Share this link yourself. Clara does not send email, and the link does not grant workspace
+          or project access.
+        </p>
+        <label class="org-filter">
+          Clara sign-in link
+          <input
+            class="input"
+            value={signInLink}
+            readOnly
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </label>
+        {linkStatus && <p role="status">{linkStatus}</p>}
+      </Dialog>
     </>
   );
 }
@@ -1027,7 +1051,7 @@ export function AdminScreen({ me, parts }: { me: Me; parts: string[] }) {
   const [, area, id, extra] = parts;
   switch (area) {
     case 'people':
-      return id ? <PersonDetail key={id} me={me} id={id} /> : <People me={me} />;
+      return id ? <PersonDetail key={id} me={me} id={id} /> : <People />;
     case 'teams':
       return <Teams key={id ?? 'teams'} {...(id ? { id } : {})} />;
     case 'access':

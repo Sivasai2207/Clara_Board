@@ -292,12 +292,20 @@ export function Workspaces({ me, wid }: { me: Me; wid?: string }) {
             </div>
           ) : (
             <EmptyState
-              title={query ? 'No matching workspaces' : 'No workspaces available'}
+              title={
+                query
+                  ? 'No matching workspaces'
+                  : me.admin
+                    ? 'No workspaces available'
+                    : 'No projects assigned yet'
+              }
               action={
                 me.admin && !query ? (
                   <Button kind="primary" onClick={() => setSpec(workspaceForm())}>
                     Create workspace
                   </Button>
+                ) : !query && !me.admin ? (
+                  <Button onClick={r.retry}>Refresh access</Button>
                 ) : undefined
               }
             >
@@ -305,7 +313,7 @@ export function Workspaces({ me, wid }: { me: Me; wid?: string }) {
                 ? 'Try a different search.'
                 : me.admin
                   ? 'Start by creating your first workspace.'
-                  : 'Ask an organization administrator to grant you access. You can still manage your own account.'}
+                  : 'You’re signed in, but no project has been assigned to you. Once an administrator grants access, refresh to see it.'}
             </EmptyState>
           )}
           {Array.isArray(r.data) && r.data.some((w) => w.projects.length > 0) && (

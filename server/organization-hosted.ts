@@ -29,6 +29,13 @@ import {
 import { registerEffortRoutes } from './organization-effort.js';
 import { githubIdentityProvider } from './organization-identity.js';
 import { registerMcpRoutes } from './organization-mcp.js';
+import {
+  readWaiting,
+  waitingCookie,
+  waitingIdentity,
+  waitingSeconds,
+  waitingView,
+} from './organization-onboarding.js';
 import { registerOrgRoutes } from './organization-routes.js';
 import { acceptIdentity, type OrgSigned, sessionUser } from './organization-session.js';
 
@@ -39,6 +46,11 @@ function boardContext(session: Session) {
 }
 const cookie = '__Host-clara-org',
   stateCookie = '__Host-clara-org-state';
+const IDLE_MS = 60 * 60 * 1000;
+interface OrgSession extends OrgSigned {
+  idleExpiresAt: number;
+  absoluteExpiresAt: number;
+}
 const safeReturn = (path: string | undefined) =>
   path &&
   path.length <= 400 &&
@@ -133,6 +145,43 @@ export function organizationHostedApp(options: HostedOptions): Hono {
   };
   const seal = sealer(options.secret, now),
     provider = githubIdentityProvider(api, options.repo, config, request, now, diagnose);
+  // The encrypted deadlines are authoritative even when browsers keep an obsolete cookie.
+  // Pre-upgrade cookies have no deadlines and must sign in once against the new policy.
+  const readSession = async (r: Request): Promise<OrgSession> => {
+    const session = await seal.open<OrgSession>(cookie, readCookie(r, cookie));
+    const at = now();
+    if (
+      !session ||
+      !Number.isSafeInteger(session.idleExpiresAt) ||
+      !Number.isSafeInteger(session.absoluteExpiresAt) ||
+      session.idleExpiresAt > session.absoluteExpiresAt ||
+      session.idleExpiresAt <= at
+    )
+      throw fail('NOT_SIGNED_IN', 'Your session has ended.', 'Sign in again.');
+    return session;
+  };
+  const issueSession = async (u: OrgUser, at: number, absoluteExpiresAt?: number) => {
+    const absolute = absoluteExpiresAt ?? at + (options.sessionSeconds ?? 8 * 60 * 60) * 1000;
+    const session: OrgSession = {
+      id: u.id,
+      version: u.authVersion,
+      absoluteExpiresAt: absolute,
+      idleExpiresAt: Math.min(at + IDLE_MS, absolute),
+    };
+    const seconds = Math.ceil((session.idleExpiresAt - now()) / 1000);
+    if (seconds <= 0) throw fail('NOT_SIGNED_IN', 'Your session has ended.', 'Sign in again.');
+    return {
+      session,
+      header: setCookie(cookie, await seal.seal(cookie, session, seconds), seconds),
+    };
+  };
+  const pending = async (r: Request) =>
+    readWaiting(await seal.open(waitingCookie, readCookie(r, waitingCookie)), now());
+  const publicSession = (session: OrgSession) => ({
+    idleExpiresAt: new Date(session.idleExpiresAt).toISOString(),
+    absoluteExpiresAt: new Date(session.absoluteExpiresAt).toISOString(),
+    serverNow: new Date(now()).toISOString(),
+  });
   const cache = gitHubCache();
   // A request obtains a server-only installation credential, never a person's OAuth token.
   const store = async () =>
@@ -160,12 +209,12 @@ export function organizationHostedApp(options: HostedOptions): Hono {
       throw fail('STORAGE_ERROR', 'Owner bootstrap mismatch.', 'Review migration.');
     return s;
   };
-  const principal = async (r: Request, s: OrgSnapshot): Promise<OrgUser> => {
+  const principal = async (r: Request, s: OrgSnapshot, signed?: OrgSession): Promise<OrgUser> => {
     if (
       s.manifest.users.find((u) => u.id === s.manifest.ownerId)?.githubId !== config.ownerGithubId
     )
       throw fail('STORAGE_ERROR', 'Owner bootstrap mismatch.', 'Review migration.');
-    const user = sessionUser(s, await seal.open<OrgSigned>(cookie, readCookie(r, cookie)));
+    const user = sessionUser(s, signed ?? (await readSession(r)));
     if (r.method === 'POST' && new URL(r.url).pathname === '/api/organization/users')
       rate('invite:' + user.id, 20);
     return user;
@@ -285,27 +334,66 @@ export function organizationHostedApp(options: HostedOptions): Hono {
       if (typeof token !== 'string') throw fail('NO_ACCESS', 'Sign-in denied.', 'Try again.');
       const id = await provider.current(token),
         st = await store();
-      await snap(st);
-      const u = await acceptIdentity(st, id);
-      const seconds = options.sessionSeconds ?? 8 * 60 * 60;
-      c.res.headers.append(
-        'set-cookie',
-        setCookie(
-          cookie,
-          await seal.seal(
-            cookie,
-            { id: u.id, version: u.authVersion } satisfies OrgSigned,
-            seconds,
+      const s = await snap(st);
+      if (!s.manifest.users.some((u) => u.githubId === id.id)) {
+        // Preserve proof of identity, not an active login or a project grant.
+        c.res.headers.append('set-cookie', setCookie(cookie, '', 0));
+        c.res.headers.append(
+          'set-cookie',
+          setCookie(
+            waitingCookie,
+            await seal.seal(waitingCookie, waitingIdentity(id, now()), waitingSeconds),
+            waitingSeconds,
           ),
-          seconds,
-        ),
-      );
+        );
+        return c.redirect('/#/workspaces', 302);
+      }
+      const u = await acceptIdentity(st, id);
+      c.res.headers.append('set-cookie', setCookie(waitingCookie, '', 0));
+      c.res.headers.append('set-cookie', (await issueSession(u, now())).header);
       return c.redirect(safeReturn(expected.returnPath?.slice(1)), 302);
     } catch (e) {
       return loginProblem(e);
     }
   });
+  // This is the only route that renews an existing session. Keep it out of polling,
+  // background refresh, event streams and MCP so open tabs cannot keep each other alive.
+  app.post('/api/auth/activity', async (c) => {
+    const at = now();
+    const r = c.req.raw;
+    const signed = await readSession(r);
+    const st = await store();
+    const s = await snap(st);
+    const u = await principal(r, s, signed);
+    if (signed.idleExpiresAt <= now())
+      throw fail('NOT_SIGNED_IN', 'Your session has ended.', 'Sign in again.');
+    // Use arrival time, not completion time: a delayed request never awards additional
+    // idle time. Concurrent responses cannot move the fixed absolute deadline.
+    const renewed = await issueSession(u, at, signed.absoluteExpiresAt);
+    c.header('set-cookie', renewed.header);
+    return c.json({ ok: true, value: publicSession(renewed.session) });
+  });
+  app.post('/api/auth/complete-onboarding', async (c) => {
+    const candidate = await pending(c.req.raw);
+    if (!candidate) throw fail('NOT_SIGNED_IN', 'Sign in to Clara.', 'Use GitHub sign-in.');
+    rate('onboard:' + candidate.identity.id, 20);
+    const st = await store();
+    const s = await snap(st);
+    if (
+      candidate.expiresAt <= now() ||
+      !waitingView(s, candidate.identity, new Date(now())).canCompleteOnboarding
+    )
+      throw fail('NO_ACCESS', 'No active invitation.', 'Ask an administrator.');
+    // Re-check identity and invitation inside acceptIdentity's revision-checked write.
+    const u = await acceptIdentity(st, candidate.identity, true);
+    const issued = await issueSession(u, now());
+    c.res.headers.append('set-cookie', issued.header);
+    c.res.headers.append('set-cookie', setCookie(waitingCookie, '', 0));
+    return c.json({ ok: true, value: true });
+  });
   app.post('/api/auth/logout', async (c) => {
+    c.res.headers.append('set-cookie', setCookie(waitingCookie, '', 0));
+    if (!readCookie(c.req.raw, cookie) && (await pending(c.req.raw))) return c.redirect('/', 303);
     const st = await store(),
       s = await snap(st),
       u = await principal(c.req.raw, s);
@@ -315,20 +403,27 @@ export function organizationHostedApp(options: HostedOptions): Hono {
       current.authVersion++;
       return { result: true };
     });
-    c.header('set-cookie', setCookie(cookie, '', 0));
+    c.res.headers.append('set-cookie', setCookie(cookie, '', 0));
     return c.redirect('/', 303);
   });
   app.get('/api/me', async (c) => {
     try {
       const st = await store(),
-        s = await snap(st),
-        u = await principal(c.req.raw, s);
+        s = await snap(st);
+      if (!readCookie(c.req.raw, cookie)) {
+        const candidate = await pending(c.req.raw);
+        if (candidate)
+          return c.json({ ok: true, value: waitingView(s, candidate.identity, new Date(now())) });
+      }
+      const signed = await readSession(c.req.raw);
+      const u = await principal(c.req.raw, s, signed);
       return c.json({
         ok: true,
         value: {
           user: u,
           organization: { id: s.manifest.id, name: s.manifest.name, timezone: s.manifest.timezone },
           admin: isAdmin(u),
+          session: publicSession(signed),
         },
       });
     } catch (e) {

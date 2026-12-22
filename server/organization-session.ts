@@ -3,13 +3,18 @@ import { activeUser } from '../library/organization/authz.js';
 import { auditChange, type OrgStore, validateManifest } from '../library/organization/store.js';
 import { MANIFEST, type OrgSnapshot, type OrgUser } from '../library/organization/types.js';
 import type { GithubIdentity } from './organization-identity.js';
+import { recordSignIn } from './organization-login-history.js';
 export interface OrgSigned {
   id: string;
   version: number;
 }
 export const denied = () =>
   fail('NO_ACCESS', 'This account cannot access Clara.', 'Ask an administrator.');
-export async function acceptIdentity(store: OrgStore, identity: GithubIdentity): Promise<OrgUser> {
+export async function acceptIdentity(
+  store: OrgStore,
+  identity: GithubIdentity,
+  requireInvitation = false,
+): Promise<OrgUser> {
   for (let n = 0; n < 3; n++) {
     const s = await store.snapshot(),
       u = s.manifest.users.find((x) => x.githubId === identity.id);
@@ -17,6 +22,7 @@ export async function acceptIdentity(store: OrgStore, identity: GithubIdentity):
     if (
       !u ||
       u.status === 'SUSPENDED' ||
+      (requireInvitation && u.status !== 'INVITED') ||
       (u.status === 'INVITED' && (!u.inviteExpires || u.inviteExpires <= now))
     )
       throw denied();
@@ -24,6 +30,8 @@ export async function acceptIdentity(store: OrgStore, identity: GithubIdentity):
     u.status = 'ACTIVE';
     u.login = identity.login;
     u.name = identity.name;
+    const action = invited ? 'invitation.accept' : 'session.login';
+    const history = await recordSignIn(store, u, { at: now, action });
     u.lastLoginAt = now;
     if (invited) {
       delete u.inviteExpires;
@@ -34,7 +42,8 @@ export async function acceptIdentity(store: OrgStore, identity: GithubIdentity):
       await store.root.commit(
         [
           { type: 'write', path: MANIFEST, content: JSON.stringify(s.manifest, null, 2) + '\n' },
-          auditChange(store.env, u.id, invited ? 'invitation.accept' : 'session.login', u.id),
+          auditChange(store.env, u.id, action, u.id),
+          history,
         ],
         'clara org: sign in',
         s.revision,

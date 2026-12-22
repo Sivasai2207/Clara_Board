@@ -25,6 +25,10 @@ type Credential = {
   endpoint: string;
 };
 type Created = { credential: Credential; token: string; endpoint: string };
+type LoginHistory = {
+  entries: { at: string; action: 'session.login' | 'invitation.accept' }[];
+};
+const localTime = (at: string) => new Date(at).toLocaleString();
 export function Account({ me }: { me: Me }) {
   const [refresh, setRefresh] = useState(0),
     [spec, setSpec] = useState<FormSpec>(),
@@ -33,6 +37,7 @@ export function Account({ me }: { me: Me }) {
     [notice, setNotice] = useState('');
   const r = useResource<Credential[]>('/api/account/mcp-credentials', refresh);
   const w = useResource<WorkspaceCard[]>('/api/workspaces', refresh);
+  const logins = useResource<LoginHistory>('/api/organization/account/login-history');
   const options =
     w.data?.flatMap((w) =>
       w.archived
@@ -127,6 +132,28 @@ export function Account({ me }: { me: Me }) {
             can be created.
           </p>
         </div>
+      </section>
+      <section class="org-surface">
+        <h2>Recent sign-ins</h2>
+        <p class="org-muted">Clara asks you to sign in again after one hour of inactivity.</p>
+        {me.user.lastLoginAt && (
+          <p>
+            Last sign-in:{' '}
+            <time dateTime={me.user.lastLoginAt}>{localTime(me.user.lastLoginAt)}</time>
+          </p>
+        )}
+        {logins.data ? (
+          <Table
+            heads={['Date and time', 'Event']}
+            rows={logins.data.entries.map(({ at, action }) => [
+              <time dateTime={at}>{localTime(at)}</time>,
+              action === 'invitation.accept' ? 'Invitation accepted' : 'Signed in',
+            ])}
+            empty="No sign-ins recorded"
+          />
+        ) : (
+          <Load error={logins.error} retry={logins.retry} />
+        )}
       </section>
       <section class="org-surface">
         <div class="org-section-heading">

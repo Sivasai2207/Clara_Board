@@ -57,7 +57,25 @@ describe('v1.3 organization through actual bundled hosted handler', () => {
     const start = await request('/api/me');
     expect(start.status).toBe(401);
     expect(start.headers.get('x-clara-organization')).toBe('1');
-    expect((await signIn('outsider')).status).toBe(403);
+    const wait = await signIn('outsider');
+    expect(wait.status).toBe(302);
+    const waiting =
+      wait.headers
+        .getSetCookie()
+        .find((v: string) => v.startsWith('__Host-clara-org-waiting='))
+        ?.split(';')[0] ?? '';
+    expect(waiting).not.toBe('');
+    expect(await value(await request('/api/me', waiting))).toEqual({
+      onboardingStatus: 'WAITING',
+      githubLogin: 'outsider',
+      canCompleteOnboarding: false,
+      admin: false,
+    });
+    expect((await request('/api/me', waiting + 'changed')).status).toBe(401);
+    expect((await request('/api/workspaces', waiting)).status).toBe(401);
+    expect((await request('/api/organization/account/login-history', waiting)).status).toBe(401);
+    expect((await request('/api/auth/activity', waiting, 'POST')).status).toBe(401);
+    expect((await request('/api/auth/complete-onboarding', waiting, 'POST')).status).toBe(403);
     const owner = cookie(await signIn('owner')),
       alice = cookie(await signIn('alice')),
       bob = cookie(await signIn('bob')),
@@ -100,6 +118,54 @@ describe('v1.3 organization through actual bundled hosted handler', () => {
         key: 'AI',
       }),
     );
+    const waitingInvite = await value(
+      await request('/api/organization/users', owner, 'POST', {
+        githubLogin: 'outsider',
+        role: 'USER',
+      }),
+    );
+    expect((await value(await request('/api/me', waiting))).canCompleteOnboarding).toBe(true);
+    expect(
+      (
+        await request('/api/auth/complete-onboarding', waiting, 'POST', undefined, {
+          origin: 'https://untrusted.example.invalid',
+        })
+      ).status,
+    ).toBe(403);
+    const upgrade = await request('/api/auth/complete-onboarding', waiting, 'POST');
+    const upgraded = cookie(upgrade);
+    expect(await value(upgrade)).toBe(true);
+    expect(upgraded).not.toBe('');
+    expect(await value(await request('/api/workspaces', upgraded))).toEqual([]);
+    expect(await value(await request('/api/organization/account/login-history', upgraded))).toEqual(
+      {
+        entries: [{ at: expect.any(String), action: 'invitation.accept' }],
+      },
+    );
+    // Upgrading a waiting identity has no project rights until an explicit separate grant.
+    const pResource = '/api/workspaces/' + learning.id + '/projects/' + p.id;
+    const qResource = '/api/workspaces/' + personal.id + '/projects/' + q.id;
+    expect((await request(pResource, upgraded)).status).toBe(404);
+    expect((await request(qResource, upgraded)).status).toBe(404);
+    await value(
+      await request(pResource + '/members/' + waitingInvite.id, owner, 'PUT', {
+        role: 'MEMBER',
+      }),
+    );
+    expect(
+      (await value(await request('/api/workspaces', upgraded))).map((w: { id: string }) => w.id),
+    ).toEqual([learning.id]);
+    const hidden = await request('/api/workspaces/' + personal.id, upgraded);
+    const missing = await request('/api/workspaces/' + crypto.randomUUID(), upgraded);
+    expect(hidden.status).toBe(404);
+    expect(missing.status).toBe(404);
+    const hiddenBody = await hidden.json();
+    expect(hiddenBody.error.message).toBe((await missing.json()).error.message);
+    expect(JSON.stringify(hiddenBody)).not.toContain('Personal');
+    expect((await request('/api/auth/complete-onboarding', waiting, 'POST')).status).toBe(403);
+    expect(await value(await request('/api/organization/account/login-history', owner))).toEqual({
+      entries: [{ at: expect.any(String), action: 'session.login' }],
+    });
     const purl = '/api/workspaces/' + learning.id + '/projects/' + p.id;
     const qurl = '/api/workspaces/' + personal.id + '/projects/' + q.id;
     expect((await request(purl, alice)).status).toBe(404);

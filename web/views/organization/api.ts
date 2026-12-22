@@ -9,14 +9,23 @@ import type {
   TeamMembership,
   Workspace,
 } from '../../../library/organization/types.js';
+import type { OrganizationSessionWindow } from './session-idle.js';
 
 export interface Me {
   user: OrgUser;
   organization: { id: string; name: string; timezone: string };
   admin: boolean;
+  onboardingStatus?: never;
+  session?: OrganizationSessionWindow;
+}
+export interface WaitingMe {
+  onboardingStatus: 'WAITING';
+  githubLogin: string;
+  canCompleteOnboarding: boolean;
+  admin: false;
 }
 export type OrganizationResponse =
-  | { ok: true; value: Me }
+  | { ok: true; value: Me | WaitingMe }
   | { ok: false; error: { code: string; message: string; hint?: string } };
 export interface WorkspaceCard extends Workspace {
   projects: ProjectCard[];
@@ -77,6 +86,8 @@ export class OrgError extends Error {
     super(message);
   }
 }
+export const isScopeUnavailable = (error: unknown) =>
+  error instanceof OrgError && (error.code === 'NO_ACCESS' || error.code === 'NOT_FOUND');
 export async function orgRequest<T>(
   path: string,
   method = 'GET',
@@ -109,7 +120,12 @@ export async function orgRequest<T>(
   return envelope.value as T;
 }
 export function useResource<T>(path: string | undefined, refresh = 0) {
-  const [state, setState] = useState<{ key?: string; data?: T; error?: string }>({});
+  const [state, setState] = useState<{
+    key?: string;
+    data?: T;
+    error?: string;
+    requestError?: OrgError;
+  }>({});
   const [retry, setRetry] = useState(0);
   const key = path ? path + ':' + refresh + ':' + retry : '';
   useEffect(() => {
@@ -126,6 +142,7 @@ export function useResource<T>(path: string | undefined, refresh = 0) {
           setState({
             key,
             error: error instanceof Error ? error.message : 'Could not load this page.',
+            ...(error instanceof OrgError ? { requestError: error } : {}),
           });
       },
     );
@@ -137,6 +154,7 @@ export function useResource<T>(path: string | undefined, refresh = 0) {
   return {
     data: state.key === key ? state.data : undefined,
     error: state.key === key ? state.error : undefined,
+    requestError: state.key === key ? state.requestError : undefined,
     retry: () => setRetry((n) => n + 1),
   };
 }
