@@ -28,6 +28,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      - run: npm run ci -- --only scripts
       - run: npm run lint
       - run: npm run build
       - run: npm run docs -- --check
