@@ -170,7 +170,7 @@ export function EditPersonAccess({
         </>
       )}
       {error && (
-        <p class="org-error" role="alert">
+        <p class="field-message" role="alert">
           {error}
         </p>
       )}
