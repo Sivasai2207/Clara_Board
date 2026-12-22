@@ -305,7 +305,7 @@ try {
     .getByRole('link', { name: 'Manage' })
     .click();
   await expect(current.getByRole('heading', { name: 'Alice', exact: true })).toBeVisible();
-  await current.getByRole('button', { name: 'Manage access' }).click();
+  await current.getByRole('button', { name: 'Grant access', exact: true }).click();
   await shot(current, '12_org_grant_empty');
   await current.getByLabel('Workspace or project').selectOption(api(learning, ai));
   await shot(current, '13_org_grant_filled');
@@ -314,7 +314,7 @@ try {
     .getByRole('button', { name: 'Grant access' })
     .click();
   await expect(current.getByRole('dialog', { name: 'Grant access' })).toHaveCount(0);
-  await expect(current.getByText('Learning / AI Engineer', { exact: true })).toBeVisible();
+  await expect(current.getByRole('link', { name: 'Learning / AI Engineer', exact: true })).toBeVisible();
   await shot(current, '14_org_grant_saved');
   await grant(personal, maya, 'alice', '15');
   mark('Invitation and both central and project People grant flows confirmed');
@@ -716,6 +716,115 @@ try {
   mark(
     'Confirmed removal closes project, denies its deep link, and retains other access, assignments, and time',
   );
+  const editAccess = current.getByRole('button', { name: 'Edit access', exact: true });
+  const accessDialog = current.getByRole('dialog', { name: 'Edit access', exact: true });
+  await open(current, '/#/organization/people', 'People');
+  await roster(current, 'alice').getByRole('link', { name: 'Manage' }).click();
+  await expect(current.getByRole('heading', { name: 'Alice', exact: true })).toBeVisible();
+  await current.setViewportSize({ width: 1440, height: 1000 });
+  await expect(editAccess).toBeVisible();
+  await editAccess.click();
+  await expect(accessDialog.getByLabel('Organization role')).toHaveValue('USER');
+  const openProjects = async () => {
+    if (!(await accessDialog.getByLabel('Search projects').isVisible())) {
+      await accessDialog.locator('summary').filter({ hasText: 'Projects' }).click();
+    }
+  };
+  await openProjects();
+  const aiAccess = accessDialog.getByRole('checkbox', { name: 'Learning / AI Engineer' });
+  const mayaAccess = accessDialog.getByRole('checkbox', { name: 'Personal / Maya AI' });
+  await expect(aiAccess).not.toBeChecked();
+  await expect(mayaAccess).toBeChecked();
+  await shot(current, '50_desktop_org_access_editor');
+  await accessDialog.getByLabel('Search projects').fill('Maya');
+  await expect(aiAccess).toHaveCount(0);
+  await expect(mayaAccess).toBeChecked();
+  await accessDialog.getByLabel('Search projects').clear();
+  await aiAccess.check();
+  await mayaAccess.uncheck();
+  await accessDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await editAccess.click();
+  await openProjects();
+  await expect(aiAccess).not.toBeChecked();
+  await expect(mayaAccess).toBeChecked();
+
+  await current.setViewportSize({ width: 390, height: 844 });
+  expect(await current.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+  await accessDialog.getByLabel('Organization role').selectOption('ADMIN');
+  await shot(current, '51_mobile_org_access_before_submit');
+  await accessDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(accessDialog).toHaveCount(0);
+  expect((await aliceContext.request.get(origin + '/api/organization/users')).status()).toBe(401);
+  await aliceContext.clearCookies();
+  await auth(alice, 'alice');
+  await open(alice, '/#/organization/people', 'People');
+  await roster(alice, 'owner').getByRole('link', { name: 'Manage' }).click();
+  await expect(alice.getByRole('heading', { name: 'Sai Owner', exact: true })).toBeVisible();
+  await expect(alice.getByRole('button', { name: 'Edit access', exact: true })).toHaveCount(0);
+
+  await current.reload();
+  await editAccess.click();
+  await expect(accessDialog.getByLabel('Organization role')).toHaveValue('ADMIN');
+  await accessDialog.getByLabel('Organization role').selectOption('USER');
+  await openProjects();
+  await aiAccess.check();
+  await mayaAccess.uncheck();
+  await shot(current, '52_mobile_org_role_and_grants_before_submit');
+  await accessDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(accessDialog).toHaveCount(0);
+  await current.reload();
+  await editAccess.click();
+  await openProjects();
+  await expect(accessDialog.getByLabel('Organization role')).toHaveValue('USER');
+  await expect(aiAccess).toBeChecked();
+  await expect(mayaAccess).not.toBeChecked();
+  await shot(current, '53_mobile_org_access_persisted');
+  await accessDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect((await aliceContext.request.get(origin + '/api/organization/users')).status()).toBe(401);
+  await aliceContext.clearCookies();
+  await auth(alice, 'alice');
+  await open(alice, url(learning, ai, 'board'), 'Board');
+  await open(alice, url(personal, maya, 'board'), 'Workspace access denied');
+  expect((await getTicket()).ticket.assignee).toBe(aliceActor);
+  const effortAfterAccessEdit = await raw(
+    context,
+    '/api/organization/effort?month=2026-10&groupBy=team',
+  );
+  expect(effortAfterAccessEdit.items).toEqual(report.items);
+  mark(
+    'Organization access editor lists and filters all projects, cancels, persists, grants/revokes, and preserves prior time',
+  );
+  await open(current, url(learning, ai, 'members'), 'Project people');
+  await current.getByRole('button', { name: 'Add people', exact: true }).click();
+  const projectAdd = current.getByRole('dialog', { name: 'Add people' });
+  await projectAdd.getByLabel('GitHub login').fill('outsider');
+  await projectAdd.getByRole('button', { name: 'Find account', exact: true }).click();
+  await expect(projectAdd.getByRole('button', { name: 'Invite and grant access' })).toBeVisible();
+  await shot(current, '54_mobile_project_invite_before_submit');
+  await projectAdd.getByRole('button', { name: 'Invite and grant access' }).click();
+  await expect(projectAdd).toHaveCount(0);
+  const invitedRoster = roster(current, 'outsider');
+  await expect(invitedRoster).toBeVisible();
+  const shareInvite = current.getByRole('region', { name: 'Share the sign-in link' });
+  const signin = shareInvite.getByLabel('Clara sign-in link');
+  await expect(signin).toHaveValue(origin + '/');
+  await expect(signin).not.toBeEditable();
+  await expect(shareInvite.getByRole('button', { name: 'Copy sign-in link' })).toBeVisible();
+  await shot(current, '55_mobile_project_invite_pending');
+  await invitedRoster.getByRole('link', { name: 'Manage user', exact: true }).click();
+  await editAccess.click();
+  await expect(accessDialog).toBeVisible();
+  await accessDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const outsiderContext = await browser.newContext({ ignoreHTTPSErrors: true });
+  const outsider = await outsiderContext.newPage();
+  attach(outsider);
+  await auth(outsider, 'outsider');
+  await open(outsider, url(learning, ai, 'board'), 'Board');
+  await open(outsider, url(personal, maya, 'board'), 'Workspace access denied');
+  await outsiderContext.close();
+  mark('Project People invites a new GitHub user and grants only that project after sign-in');
   expect(errors).toEqual([]);
   writeFileSync(
     join(out, 'browser-results.json'),
