@@ -33,6 +33,7 @@ import {
   lookupUser,
   membershipSchema,
   parse,
+  personAccess,
   revokeInvite,
   revokeSchema,
   rosterView,
@@ -247,8 +248,6 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
       async (s, u, _store, raw) => {
         requireAdmin(u);
         const input = parse(inviteSchema, raw);
-        if (input.role === 'ADMIN' && u.role !== 'OWNER')
-          throw fail('NO_ACCESS', 'Only the owner may invite administrators.', 'Ask the owner.');
         const resolved = await ctx.resolveLogin(input.githubLogin);
         return inviteUser(s, u, ctx.env, resolved, input);
       },
@@ -257,10 +256,11 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
   app.get(
     '/api/organization/users/:uid',
     read(
-      adminRead((s, _u, _store, c) => {
+      adminRead((s, u, _store, c) => {
         const user = lookupUser(s, p(c, 'uid'));
         return {
           user: adminUser(s, user),
+          ...personAccess(s, u, user, ctx.env),
           grants: s.manifest.grants.filter((g) => g.userId === user.id),
           teams: s.manifest.memberships.filter((m) => m.userId === user.id),
           projects: projects(s).filter((p) => canProject(s, user, p.id)),
@@ -414,12 +414,7 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
       'organization.settings',
       () => 'organization',
       (s, u, _store, raw) => {
-        if (u.role !== 'OWNER')
-          throw fail(
-            'NO_ACCESS',
-            'Only the owner can change organization settings.',
-            'Ask the owner.',
-          );
+        requireAdmin(u);
         const input = parse(settingsSchema, raw);
         Object.assign(s.manifest, input);
         return {
@@ -505,14 +500,21 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
       `${url}/members`,
       read((s, u, _store, c) => {
         check(s, u, c);
-        return rosterPage(c, rosterView(s, u, scope, scopeId(c)));
+        return rosterPage(c, rosterView(s, u, scope, scopeId(c), ctx.env));
       }),
     );
     app.get(
       `${url}/member-candidates`,
       read((s, u, _store, c) => {
         check(s, u, c);
-        return candidates(s, u, scope, scopeId(c), parse(loginSchema, c.req.query('login')));
+        return candidates(
+          s,
+          u,
+          scope,
+          scopeId(c),
+          parse(loginSchema, c.req.query('login')),
+          ctx.env,
+        );
       }),
     );
     app.put(

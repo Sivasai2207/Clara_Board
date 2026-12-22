@@ -172,12 +172,13 @@ async function body(c: Context): Promise<unknown> {
     throw fail('INVALID_INPUT', 'Invalid JSON.', 'Use the MCP credentials page.');
   }
 }
-/** Revoke also allows owners and global admins (ordinary user credentials only). */
-function revokeAllowed(actor: OrgUser, target: OrgUser): boolean {
+/** Organization administrators can revoke credentials except those of the protected owner. */
+function revokeAllowed(actor: OrgUser, target: OrgUser, ownerId: string): boolean {
   return (
     actor.id === target.id ||
-    actor.role === 'OWNER' ||
-    (actor.role === 'ADMIN' && target.role === 'USER')
+    ((actor.role === 'OWNER' || actor.role === 'ADMIN') &&
+      target.id !== ownerId &&
+      target.role !== 'OWNER')
   );
 }
 function rpcError(status: number, message: string, id: unknown = null, code = -32001): Response {
@@ -211,7 +212,10 @@ export function registerMcpRoutes(app: Hono, ctx: OrgMcpContext): void {
       s = await store.snapshot(),
       user = await ctx.principal(c.req.raw, s);
     const target = other ? s.manifest.users.find((u) => u.id === c.req.param('uid')) : user;
-    if (!target || (other && (user.role === 'USER' || !revokeAllowed(user, target)))) {
+    if (
+      !target ||
+      (other && (user.role === 'USER' || !revokeAllowed(user, target, s.manifest.ownerId)))
+    ) {
       throw fail('NOT_FOUND', 'Credential list not found.', 'Choose an account you can manage.');
     }
     const rawLimit = c.req.query('limit') ?? '50';
@@ -334,7 +338,11 @@ export function registerMcpRoutes(app: Hono, ctx: OrgMcpContext): void {
     const id = c.req.param('id') ?? '';
     const requestedUser = other ? c.req.param('uid') : user.id;
     const target = s.manifest.users.find((u) => u.id === requestedUser);
-    if (!target || (other && user.role === 'USER') || !revokeAllowed(user, target))
+    if (
+      !target ||
+      (other && user.role === 'USER') ||
+      !revokeAllowed(user, target, s.manifest.ownerId)
+    )
       throw fail('NOT_FOUND', 'Credential not found.', 'Choose a credential you can manage.');
     const value = await store.transact(
       user.id,
@@ -353,7 +361,7 @@ export function registerMcpRoutes(app: Hono, ctx: OrgMcpContext): void {
           !owner ||
           !credential ||
           (other && actor.role === 'USER') ||
-          !revokeAllowed(actor, owner)
+          !revokeAllowed(actor, owner, current.manifest.ownerId)
         )
           throw fail('NOT_FOUND', 'Credential not found.', 'Choose a credential you can manage.');
         credential.revokedAt ??= ctx.env.clock.now().toISOString();
