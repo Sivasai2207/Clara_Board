@@ -154,7 +154,12 @@ const auth = async (p: Page, who: string) => {
     timeout: 20000,
   });
   await p.getByRole('link', { name: 'Sign in with GitHub' }).click();
-  await expect(p.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible({
+  await expect(
+    p.getByRole('heading', {
+      name: who === 'dana' ? 'No projects assigned yet' : 'Workspaces',
+      exact: true,
+    }),
+  ).toBeVisible({
     timeout: 20000,
   });
 };
@@ -244,15 +249,56 @@ try {
   mark('Owner created two independent workspaces and projects using UI');
   await open(current, '/#/organization/people', 'People');
   await shot(current, '08_people_directory');
-  await current.getByRole('button', { name: 'Invite user' }).click();
-  await shot(current, '09_invite_empty');
-  await current.getByLabel('GitHub login').fill('dana');
-  await current.getByLabel('Initial project (optional)').selectOption(ai.id);
-  await shot(current, '10_invite_before_submit');
-  await current.getByRole('button', { name: 'Create invitation' }).click();
-  await expect(current.getByRole('dialog', { name: 'Invite user' })).toHaveCount(0);
+  const peopleIcon = current
+    .getByRole('navigation', { name: 'Organization navigation' })
+    .getByRole('link', { name: 'People', exact: true })
+    .locator('svg');
+  await expect(peopleIcon.locator('circle')).toHaveAttribute('cy', '5');
+  const danaContext = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 390, height: 844 },
+    colorScheme: 'light',
+    hasTouch: true,
+  });
+  const dana = await danaContext.newPage();
+  attach(dana);
+  await current.getByRole('button', { name: 'Copy sign-in link', exact: true }).click();
+  const linkDialog = current.getByRole('dialog', { name: 'Share Clara’s sign-in link' });
+  await expect(linkDialog.getByLabel('Clara sign-in link')).toHaveValue(origin + '/');
+  await expect(linkDialog).toContainText('the link does not grant workspace or project access');
+  await linkDialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await auth(dana, 'dana');
+  await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toHaveCount(0);
+  await shot(dana, '08b_mobile_first_signin_before_add');
+  await dana.reload();
+  await expect(dana.getByRole('heading', { name: 'No projects assigned yet' })).toBeVisible();
+  await current.getByRole('button', { name: 'Add user', exact: true }).click();
+  await shot(current, '09_add_user_empty');
+  await current.getByLabel('GitHub username').fill('dana');
+  await expect(current.getByLabel('Initial project (optional)')).toHaveCount(0);
+  await shot(current, '10_add_user_before_submit');
+  const add = current.getByRole('dialog', { name: 'Add user' });
+  await add.getByRole('button', { name: 'Add user', exact: true }).click();
+  await expect(add).toHaveCount(0);
+  await expect(linkDialog.getByLabel('Clara sign-in link')).toHaveValue(origin + '/');
+  await shot(current, '11_add_user_share_link_after_submit');
+  await linkDialog.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(current.getByText('@dana', { exact: true })).toBeVisible();
-  await shot(current, '11_invite_pending');
+  await dana.getByRole('button', { name: 'Refresh access' }).click();
+  await expect(dana.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible();
+  await expect(dana.getByText('No projects assigned yet', { exact: true })).toBeVisible();
+  await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toHaveCount(0);
+  await shot(dana, '11b_mobile_added_no_grants');
+  await open(dana, '/#/account', 'My account');
+  await expect(dana.getByRole('heading', { name: 'Recent sign-ins' })).toBeVisible();
+  await expect(dana.getByText('Invitation accepted', { exact: true })).toBeVisible();
+  await shot(dana, '11c_mobile_account_signin_history');
+  await open(dana, '/#/workspaces', 'Workspaces');
+  await expect(dana.getByText('No projects assigned yet', { exact: true })).toBeVisible();
+  await grant(learning, ai, 'dana', '11d');
+  await dana.getByRole('button', { name: 'Refresh access' }).click();
+  await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toBeVisible();
+  await open(current, '/#/organization/people', 'People');
   await current
     .locator('tr')
     .filter({ hasText: '@alice' })
@@ -272,19 +318,20 @@ try {
   await shot(current, '14_org_grant_saved');
   await grant(personal, maya, 'alice', '15');
   mark('Invitation and both central and project People grant flows confirmed');
-  const danaContext = await browser.newContext({
-    ignoreHTTPSErrors: true,
-    viewport: { width: 1440, height: 1000 },
-    colorScheme: 'light',
-  });
-  const dana = await danaContext.newPage();
-  attach(dana);
-  await auth(dana, 'dana');
+  await open(dana, '/#/workspaces', 'Workspaces');
   await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toBeVisible();
   await expect(dana.getByRole('link', { name: 'Personal', exact: true })).toHaveCount(0);
   await shot(dana, '15b_invited_user_accepted_only_granted_scope');
-  await open(dana, url(personal, maya), 'Project unavailable');
-  await shot(dana, '15c_sibling_project_denied');
+  await open(dana, url(personal, maya), 'Workspace access denied');
+  await expect(
+    dana.getByText('You don’t have access to this workspace.', { exact: true }),
+  ).toBeVisible();
+  await expect(dana.getByText('Personal', { exact: true })).toHaveCount(0);
+  await shot(dana, '15c_mobile_sibling_workspace_denied');
+  const returnHome = dana.getByRole('link', { name: 'Return to home page', exact: true });
+  await expect(returnHome).toHaveAttribute('href', '/');
+  await returnHome.click();
+  await expect(dana.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible();
   await danaContext.close();
   const chenContext = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -294,7 +341,7 @@ try {
   const chen = await chenContext.newPage();
   attach(chen);
   await auth(chen, 'chen');
-  await expect(chen.getByText('No workspaces available', { exact: true })).toBeVisible();
+  await expect(chen.getByText('No projects assigned yet', { exact: true })).toBeVisible();
   await shot(chen, '15d_unassigned_user_empty');
   await chenContext.close();
   mark('Invited user activates; unrelated scope denied; unassigned user sees empty chooser');
@@ -564,7 +611,7 @@ try {
     timeout: 30000,
   });
   await shot(alice, '47_revoked_user_returned_to_chooser');
-  await open(alice, url(learning, ai, 'board'), 'Project unavailable');
+  await open(alice, url(learning, ai, 'board'), 'Workspace access denied');
   await shot(alice, '48_revoked_deep_link_denied');
   mark('Revoked access closes project on fresh stream and denies direct deep link');
   expect(errors).toEqual([]);
