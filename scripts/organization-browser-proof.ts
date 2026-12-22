@@ -156,7 +156,7 @@ const auth = async (p: Page, who: string) => {
   await p.getByRole('link', { name: 'Sign in with GitHub' }).click();
   await expect(
     p.getByRole('heading', {
-      name: who === 'dana' ? 'No projects assigned yet' : 'Workspaces',
+      name: 'Workspaces',
       exact: true,
     }),
   ).toBeVisible({
@@ -304,37 +304,47 @@ try {
   await expect(linkDialog.getByLabel('Clara sign-in link')).toHaveValue(origin + '/');
   await expect(linkDialog).toContainText('the link does not grant workspace or project access');
   await linkDialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await current.getByRole('button', { name: 'Add user', exact: true }).click();
+  await shot(current, '08c_org_add_user_empty');
+  await current.getByLabel('GitHub username').fill('directory-invite');
+  await expect(current.getByLabel('Initial project (optional)')).toHaveCount(0);
+  await shot(current, '08d_org_add_user_before_submit');
+  const directoryInvite = current.getByRole('dialog', { name: 'Add user' });
+  await directoryInvite.getByRole('button', { name: 'Add user', exact: true }).click();
+  await expect(directoryInvite).toHaveCount(0);
+  await expect(linkDialog.getByLabel('Clara sign-in link')).toHaveValue(origin + '/');
+  await shot(current, '08e_org_add_user_share_link_after_submit');
+  await linkDialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(current.getByRole('row').filter({ hasText: '@directory-invite' })).toContainText(
+    'INVITED',
+  );
   await auth(dana, 'dana');
   await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toHaveCount(0);
-  await shot(dana, '08b_mobile_first_signin_before_add');
-  await dana.reload();
-  await expect(dana.getByRole('heading', { name: 'No projects assigned yet' })).toBeVisible();
-  await current.getByRole('button', { name: 'Add user', exact: true }).click();
-  await shot(current, '09_add_user_empty');
-  await current.getByLabel('GitHub username').fill('dana');
-  await expect(current.getByLabel('Initial project (optional)')).toHaveCount(0);
-  await shot(current, '10_add_user_before_submit');
-  const add = current.getByRole('dialog', { name: 'Add user' });
-  await add.getByRole('button', { name: 'Add user', exact: true }).click();
-  await expect(add).toHaveCount(0);
-  await expect(linkDialog.getByLabel('Clara sign-in link')).toHaveValue(origin + '/');
-  await shot(current, '11_add_user_share_link_after_submit');
-  await linkDialog.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(current.getByText('@dana', { exact: true })).toBeVisible();
-  await dana.getByRole('button', { name: 'Refresh access' }).click();
-  await expect(dana.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible();
   await expect(dana.getByText('No projects assigned yet', { exact: true })).toBeVisible();
-  await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toHaveCount(0);
-  await shot(dana, '11b_mobile_added_no_grants');
+  await expect(dana.getByRole('link', { name: 'People', exact: true })).toHaveCount(0);
+  await shot(dana, '08b_mobile_first_signin_unassigned');
+  await current.reload();
+  await current.getByLabel('Search people', { exact: true }).fill('dana');
+  const danaDirectory = current.getByRole('row').filter({ hasText: '@dana' });
+  await expect(danaDirectory).toHaveCount(1);
+  await expect(danaDirectory.getByText('ACTIVE', { exact: true })).toBeVisible();
+  await expect(danaDirectory.getByText('USER', { exact: true })).toBeVisible();
+  await expect(danaDirectory.getByRole('cell', { name: '0', exact: true })).toBeVisible();
+  await shot(current, '09_org_directory_automatically_registered_user');
   await open(dana, '/#/account', 'My account');
   await expect(dana.getByRole('heading', { name: 'Recent sign-ins' })).toBeVisible();
-  await expect(dana.getByText('Invitation accepted', { exact: true })).toBeVisible();
+  await expect(dana.getByText('Signed in', { exact: true }).first()).toBeVisible();
   await shot(dana, '11c_mobile_account_signin_history');
   await open(dana, '/#/workspaces', 'Workspaces');
   await expect(dana.getByText('No projects assigned yet', { exact: true })).toBeVisible();
   await grant(learning, ai, 'dana', '11d');
   await dana.getByRole('button', { name: 'Refresh access' }).click();
   await expect(dana.getByRole('link', { name: 'Learning', exact: true })).toBeVisible();
+  await expect(dana.getByRole('link', { name: 'Personal', exact: true })).toHaveCount(0);
+  await shot(dana, '11e_same_session_refreshed_with_granted_project');
+  mark(
+    'First GitHub sign-in creates an unassigned Person, then refresh shows the explicit project grant without reauthentication',
+  );
   await open(current, '/#/organization/people', 'People');
   await current
     .locator('tr')
