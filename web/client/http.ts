@@ -24,6 +24,7 @@ export interface HttpOptions {
   base: string;
   key: string | undefined;
   project?: string;
+  organization?: boolean;
   fetch?: typeof fetch;
   /** Waits between tries to reconnect, in milliseconds; the last repeats. */
   backoff?: readonly number[];
@@ -194,6 +195,12 @@ export function httpClient(options: HttpOptions): ClaraClient {
           });
         } catch {
           if (!mine.signal.aborted) retry();
+          return;
+        }
+        if (options.organization && [401, 403, 404].includes(response.status)) {
+          // Fresh authorization refused this project. Destroy previous DOM/store on scope exit.
+          location.replace('/#/workspaces');
+          follower.connection('locked');
           return;
         }
         if (response.status === 401 || response.status === 403) {

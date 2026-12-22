@@ -6,6 +6,7 @@ import {
   localDate,
   type TimeData,
   type Timer,
+  type TimeState,
   timeTicket,
   validDate,
   type Worklog,
@@ -20,6 +21,7 @@ const id = z.string().min(1).max(256);
 const minutes = z.number().int().min(1).max(1440);
 const date = z.string().refine(validDate, 'Use a real YYYY-MM-DD date');
 const note = z.string().max(1000).default('');
+const correctionReason = z.string().trim().min(1).max(500).optional();
 const interval = z.object({ start: z.string(), end: z.string() });
 const timerSchema = z.object({
   id: z.string(),
@@ -40,6 +42,7 @@ const logSchema = z.object({
   note: z.string(),
   source: z.enum(['manual', 'timer']),
   timezone: z.string(),
+  team_id: z.string().nullable().optional(),
   timer_id: z.string().optional(),
   intervals: z.array(interval).optional(),
 });
@@ -84,13 +87,63 @@ const reject = (message: string) => {
 function checkDate(d: string, tx: Transaction, tz: string) {
   if (d > localDate(tx.now, tz)) reject('Study date cannot be in the future.');
 }
-function owner(tx: Transaction, l: Worklog | undefined, revision: string): Worklog {
+function ownLog(tx: Transaction, l: Worklog): boolean {
+  return l.actor === tx.actor || tx.ownsReportingActor?.(l.actor) === true;
+}
+function owner(
+  tx: Transaction,
+  l: Worklog | undefined,
+  revision: string,
+  reason?: string,
+): Worklog {
   if (!l) throw fail('NOT_FOUND', 'Work log not found.', 'Reload the work logs.');
-  if (l.actor !== tx.actor)
-    throw fail('NO_ACCESS', 'Only the author can change this log.', 'Ask the author.');
+  if (!ownLog(tx, l)) {
+    if (!tx.correctReportingTime)
+      throw fail('NO_ACCESS', 'Only the author can change this log.', 'Ask the author.');
+    if (!reason)
+      throw fail(
+        'INVALID_INPUT',
+        'A reason is required to correct another person’s worklog.',
+        'Explain the correction and retry.',
+      );
+  }
   if (l.revision !== revision)
     throw fail('STALE_EDIT', 'Work log changed.', 'Reload and review the latest revision.');
   return l;
+}
+function correction(tx: Transaction, l: Worklog, reason?: string) {
+  return ownLog(tx, l) ? {} : { corrected_actor: l.actor, correction_reason: reason };
+}
+/** Hash parsed, normalized input with the operation name. Legacy receipts without a hash
+ * remain idempotent; new receipts cannot acknowledge a different request's mutation. */
+async function timeRequest(
+  s: TimeState,
+  tx: Transaction,
+  operation: string,
+  input: { request_id: string },
+) {
+  const request_fingerprint = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(JSON.stringify([operation, input])),
+      ),
+    ),
+  )
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('');
+  const key = `${tx.actor}:${input.request_id}`;
+  const old = s.requestFingerprints.get(key);
+  if (old !== undefined && old !== request_fingerprint)
+    throw fail(
+      'CONFLICT',
+      'This request id was already used for different time details.',
+      'Refresh the work log before reusing this action.',
+    );
+  return {
+    duplicate: s.requests.has(key),
+    fields: { request_id: input.request_id, request_fingerprint },
+  };
 }
 const base = {
   callers: ['person'] as const,
@@ -131,7 +184,8 @@ export const worklogAdd = defineOperation({
   input: z.strictObject({ ticket: id, date, minutes, note, request_id: request }),
   async run(tx, i) {
     const s = foldTime(await tx.allEvents());
-    if (s.requests.has(`${tx.actor}:${i.request_id}`)) return data(tx);
+    const receipt = await timeRequest(s, tx, 'worklog.add', i);
+    if (receipt.duplicate) return data(tx);
     const ticket = tx.anyTicket(i.ticket).id;
     checkDate(i.date, tx, s.timezone);
     const log: Worklog = {
@@ -144,8 +198,9 @@ export const worklogAdd = defineOperation({
       note: i.note,
       source: 'manual',
       timezone: s.timezone,
+      ...(tx.resolveReportingTeam ? { team_id: tx.resolveReportingTeam(tx.actor, i.date) } : {}),
     };
-    tx.emit('worklog_added', { ticket, data: { log, request_id: i.request_id } });
+    tx.emit('worklog_added', { ticket, data: { log, ...receipt.fields } });
     return data(tx);
   },
 });
@@ -154,15 +209,25 @@ export const worklogEdit = defineOperation({
   name: 'worklog.edit',
   title: 'Edit work log',
   description:
-    'Change your own log using its current revision, preserving its original author and stable identity.',
-  input: z.strictObject({ id, revision: id, date, minutes, note, request_id: request }),
+    'Change a log using its current revision, preserving its original author. In hosted organization mode, an authorized admin needs a correction reason for other authors.',
+  input: z.strictObject({
+    id,
+    revision: id,
+    date,
+    minutes,
+    note,
+    request_id: request,
+    reason: correctionReason,
+  }),
   async run(tx, i) {
     const s = foldTime(await tx.allEvents());
-    if (s.requests.has(`${tx.actor}:${i.request_id}`)) return data(tx);
+    const receipt = await timeRequest(s, tx, 'worklog.edit', i);
+    if (receipt.duplicate) return data(tx);
     const old = owner(
       tx,
       s.logs.find((l) => l.id === i.id),
       i.revision,
+      i.reason,
     );
     checkDate(i.date, tx, s.timezone);
     const { intervals, ...rest } = old;
@@ -170,10 +235,16 @@ export const worklogEdit = defineOperation({
       ...rest,
       date: i.date,
       minutes: i.minutes,
-      note: i.note,
+      note: ownLog(tx, old) ? i.note : old.note,
       ...(i.date === old.date && intervals ? { intervals } : {}),
+      ...(tx.resolveReportingTeam && i.date !== old.date
+        ? { team_id: tx.resolveReportingTeam(old.actor, i.date) }
+        : {}),
     };
-    tx.emit('worklog_edited', { ticket: old.ticket, data: { log, request_id: i.request_id } });
+    tx.emit('worklog_edited', {
+      ticket: old.ticket,
+      data: { log, ...receipt.fields, ...correction(tx, old, i.reason) },
+    });
     return data(tx);
   },
 });
@@ -182,19 +253,21 @@ export const worklogDelete = defineOperation({
   name: 'worklog.delete',
   title: 'Delete work log',
   description:
-    'Tombstone your own work log using its current revision, leaving the audit history intact.',
-  input: z.strictObject({ id, revision: id, request_id: request }),
+    'Tombstone your work log using its current revision, leaving history intact. In hosted organization mode, an authorized admin needs a correction reason for other authors.',
+  input: z.strictObject({ id, revision: id, request_id: request, reason: correctionReason }),
   async run(tx, i) {
     const s = foldTime(await tx.allEvents());
-    if (s.requests.has(`${tx.actor}:${i.request_id}`)) return data(tx);
+    const receipt = await timeRequest(s, tx, 'worklog.delete', i);
+    if (receipt.duplicate) return data(tx);
     const old = owner(
       tx,
       s.logs.find((l) => l.id === i.id),
       i.revision,
+      i.reason,
     );
     tx.emit('worklog_deleted', {
       ticket: old.ticket,
-      data: { log_id: i.id, request_id: i.request_id },
+      data: { log_id: i.id, ...receipt.fields, ...correction(tx, old, i.reason) },
     });
     return data(tx);
   },
@@ -208,7 +281,8 @@ export const timerStart = defineOperation({
   input: z.strictObject({ ticket: id, request_id: request }),
   async run(tx, i) {
     const s = foldTime(await tx.allEvents());
-    if (s.requests.has(`${tx.actor}:${i.request_id}`)) return data(tx);
+    const receipt = await timeRequest(s, tx, 'timer.start', i);
+    if (receipt.duplicate) return data(tx);
     if (s.timers.some((t) => t.actor === tx.actor))
       throw fail(
         'ALREADY_EXISTS',
@@ -224,7 +298,7 @@ export const timerStart = defineOperation({
       timezone: s.timezone,
       intervals: [],
     };
-    tx.emit('timer_started', { ticket, data: { timer, request_id: i.request_id } });
+    tx.emit('timer_started', { ticket, data: { timer, ...receipt.fields } });
     return data(tx);
   },
 });
@@ -243,7 +317,8 @@ export const timerStop = defineOperation({
   input: timerInput,
   async run(tx, i) {
     const s = foldTime(await tx.allEvents());
-    if (s.requests.has(`${tx.actor}:${i.request_id}`)) return data(tx);
+    const receipt = await timeRequest(s, tx, 'timer.stop', i);
+    if (receipt.duplicate) return data(tx);
     const t = getTimer(tx, s.timers, i.id);
     if (t.stopped) return data(tx);
     const timer = {
@@ -251,7 +326,7 @@ export const timerStop = defineOperation({
       stopped: tx.ts,
       intervals: [...t.intervals, { start: t.start, end: tx.ts }],
     };
-    tx.emit('timer_stopped', { ticket: t.ticket, data: { timer, request_id: i.request_id } });
+    tx.emit('timer_stopped', { ticket: t.ticket, data: { timer, ...receipt.fields } });
     return data(tx);
   },
 });
@@ -263,13 +338,14 @@ export const timerResume = defineOperation({
   input: timerInput,
   async run(tx, i) {
     const s = foldTime(await tx.allEvents());
-    if (s.requests.has(`${tx.actor}:${i.request_id}`)) return data(tx);
+    const receipt = await timeRequest(s, tx, 'timer.resume', i);
+    if (receipt.duplicate) return data(tx);
     const t = getTimer(tx, s.timers, i.id);
     if (!t.stopped) return data(tx);
     const { stopped, ...old } = t;
     tx.emit('timer_resumed', {
       ticket: t.ticket,
-      data: { timer: { ...old, start: tx.ts }, request_id: i.request_id },
+      data: { timer: { ...old, start: tx.ts }, ...receipt.fields },
     });
     return data(tx);
   },
@@ -283,11 +359,12 @@ export const timerDiscard = defineOperation({
   input: timerInput.extend({ confirm: z.boolean().default(false) }),
   async run(tx, i) {
     const s = foldTime(await tx.allEvents());
-    if (s.requests.has(`${tx.actor}:${i.request_id}`)) return data(tx);
+    const receipt = await timeRequest(s, tx, 'timer.discard', i);
+    if (receipt.duplicate) return data(tx);
     const t = getTimer(tx, s.timers, i.id);
     if (!i.confirm)
       throw fail('CONFIRM_NEEDED', 'Discarding a timer needs confirmation.', 'Confirm and retry.');
-    tx.emit('timer_discarded', { ticket: t.ticket, data: { request_id: i.request_id } });
+    tx.emit('timer_discarded', { ticket: t.ticket, data: { ...receipt.fields } });
     return data(tx);
   },
 });
@@ -304,11 +381,9 @@ export const timerFinalize = defineOperation({
   }),
   async run(tx, i) {
     const s = foldTime(await tx.allEvents());
-    if (
-      s.requests.has(`${tx.actor}:${i.request_id}`) ||
-      s.logs.some((l) => l.timer_id === i.id && l.actor === tx.actor)
-    )
-      return data(tx);
+    const receipt = await timeRequest(s, tx, 'timer.finalize', i);
+    if (receipt.duplicate) return data(tx);
+    if (s.logs.some((l) => l.timer_id === i.id && l.actor === tx.actor)) return data(tx);
     const t = getTimer(tx, s.timers, i.id);
     if (!t.stopped) reject('Stop the timer before saving.');
     const ms = elapsed(t, tx.ts);
@@ -320,20 +395,22 @@ export const timerFinalize = defineOperation({
         'Long timer needs confirmation.',
         'Confirm the duration and retry.',
       );
+    const workDate = localDate(t.intervals[0]?.start ?? t.start, t.timezone);
     const log: Worklog = {
       id: t.id,
       revision: '',
       ticket: t.ticket,
       actor: tx.actor,
-      date: localDate(t.intervals[0]?.start ?? t.start, t.timezone),
+      date: workDate,
       minutes: min,
       note: i.note,
       source: 'timer',
       timezone: t.timezone,
       timer_id: t.id,
       intervals: t.intervals,
+      ...(tx.resolveReportingTeam ? { team_id: tx.resolveReportingTeam(tx.actor, workDate) } : {}),
     };
-    tx.emit('worklog_added', { ticket: t.ticket, data: { log, request_id: i.request_id } });
+    tx.emit('worklog_added', { ticket: t.ticket, data: { log, ...receipt.fields } });
     return data(tx);
   },
 });
@@ -356,9 +433,10 @@ export const timeSettings = defineOperation({
   }),
   async run(tx, i) {
     const s = foldTime(await tx.allEvents());
-    if (s.requests.has(`${tx.actor}:${i.request_id}`)) return data(tx);
+    const receipt = await timeRequest(s, tx, 'time.settings', i);
+    if (receipt.duplicate) return data(tx);
     tx.emit('time_settings_changed', {
-      data: { timezone: i.timezone, target: i.target, request_id: i.request_id },
+      data: { timezone: i.timezone, target: i.target, ...receipt.fields },
     });
     return data(tx);
   },

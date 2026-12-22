@@ -8,7 +8,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const root = join(import.meta.dirname, '../../..');
-const app = readFileSync(join(root, 'web/styles/app.css'), 'utf8');
+const app =
+  readFileSync(join(root, 'web/styles/app.css'), 'utf8') +
+  '\n' +
+  readFileSync(join(root, 'web/styles/organization.css'), 'utf8');
 const tokens = readFileSync(join(root, 'web/styles/tokens.css'), 'utf8');
 const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const css = withoutComments(app);

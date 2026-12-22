@@ -8,6 +8,7 @@ import type { Card } from '../client/types.js';
 import { CheckIcon } from '../icons.js';
 import { approveTicket, rejectTicket, requestChanges } from '../state/actions.js';
 import { canChange, useClara } from '../state/context.js';
+import { organizationProject } from '../state/organization.js';
 import { Dialog } from './dialog.js';
 import { Reply } from './reply.js';
 import { Button } from './ui.js';
@@ -32,7 +33,7 @@ export function ReviewActions({ card }: { card: Card }) {
   };
 
   // Every one of the three changes the ticket, so a board that cannot be changed has none.
-  if (!canChange(clara)) return null;
+  if (!canChange(clara) || (organizationProject() && !organizationProject()?.admin)) return null;
   return (
     <>
       <Reply

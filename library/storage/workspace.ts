@@ -50,29 +50,31 @@ const projectSchema = z.strictObject({
   createdAt: z.iso.datetime(),
   revision: z.number().int().positive(),
 });
-const catalogSchema = z
-  .strictObject({
-    version: z.literal(1),
-    projects: z.array(projectSchema).max(100),
-    requests: z
-      .array(
-        z.strictObject({
-          id: requestSchema,
-          fingerprint: z.string().max(500),
-          project: slugSchema,
-        }),
-      )
-      .max(10000),
-  })
-  .refine(
+const catalogBase = z.strictObject({
+  version: z.literal(1),
+  projects: z.array(projectSchema).max(100),
+  requests: z
+    .array(
+      z.strictObject({
+        id: requestSchema,
+        fingerprint: z.string().max(500),
+        project: slugSchema,
+      }),
+    )
+    .max(10000),
+});
+const catalogShape = (keys: ('id' | 'slug' | 'key')[]) =>
+  catalogBase.refine(
     (c) =>
-      ['id', 'slug', 'key'].every(
+      keys.every(
         (k) =>
           new Set(c.projects.map((p) => p[k as 'id' | 'slug' | 'key'])).size === c.projects.length,
       ) &&
       new Set(c.requests.map((r) => r.id)).size === c.requests.length &&
       c.requests.every((r) => c.projects.some((p) => p.slug === r.project)),
   );
+const catalogSchema = catalogShape(['id', 'slug', 'key']);
+const orgCatalogSchema = catalogShape(['id', 'slug']);
 export type HostedProject = z.infer<typeof projectSchema>;
 export type Catalog = z.infer<typeof catalogSchema>;
 const empty = (): Catalog => ({ version: 1, projects: [], requests: [] });
@@ -100,12 +102,17 @@ export function projectRoot(slug: string): string {
     return bad('Invalid project identifier.');
   return `projects/${slug}/.clara`;
 }
-export async function readCatalog(storage: Storage): Promise<Catalog | null> {
+export async function readCatalog(
+  storage: Storage,
+  allowDuplicateKeys = false,
+): Promise<Catalog | null> {
   const file = await storage.read(CATALOG);
   if (!file) return null;
   try {
     if (file.content.length > 3_000_000) throw Error();
-    const c = catalogSchema.parse(JSON.parse(file.content));
+    const c = (allowDuplicateKeys ? orgCatalogSchema : catalogSchema).parse(
+      JSON.parse(file.content),
+    );
     for (const p of c.projects) projectRoot(p.slug);
     return c;
   } catch {

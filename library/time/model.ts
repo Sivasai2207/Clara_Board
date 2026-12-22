@@ -15,6 +15,8 @@ export interface Worklog {
   note: string;
   source: 'manual' | 'timer';
   timezone: string;
+  /** Frozen primary reporting team; null means explicitly unassigned. Older logs omit it. */
+  team_id?: string | null;
   timer_id?: string;
   intervals?: Interval[];
 }
@@ -45,6 +47,8 @@ export interface TimeState {
   timezone: string;
   target?: number;
   requests: Map<string, string>;
+  /** Strong payload identity for new requests; historic entries predate this field. */
+  requestFingerprints: Map<string, string>;
 }
 export interface TimeData {
   logs: Worklog[];
@@ -103,6 +107,7 @@ export function foldTime(events: readonly Event[]): TimeState {
   const logs = new Map<string, Worklog>(),
     timers = new Map<string, Timer>(),
     requests = new Map<string, string>(),
+    requestFingerprints = new Map<string, string>(),
     seen = new Set<string>();
   let timezone = 'America/New_York',
     target: number | undefined;
@@ -135,7 +140,11 @@ export function foldTime(events: readonly Event[]): TimeState {
       timers.set(e.actor, t);
     } else if (e.kind === 'timer_discarded') timers.delete(e.actor);
     else continue;
-    if (req) requests.set(req, e.kind);
+    if (req) {
+      requests.set(req, e.kind);
+      if (typeof d.request_fingerprint === 'string')
+        requestFingerprints.set(req, d.request_fingerprint);
+    }
   }
   return {
     logs: [...logs.values()].sort(
@@ -143,6 +152,7 @@ export function foldTime(events: readonly Event[]): TimeState {
     ),
     timers: [...timers.values()],
     requests,
+    requestFingerprints,
     timezone,
     ...(target === undefined ? {} : { target }),
   };
@@ -210,7 +220,8 @@ export function summarize(
   const ids = new Set(tickets.map((t) => t.id));
   const logs = data.logs.filter((l) => ids.has(l.ticket) && (!actor || l.actor === actor));
   const entries = logs.flatMap((log) =>
-    allocations(log, data.timezone)
+    // Confirmed timer dates follow the timezone recorded with that log, not a later setting.
+    allocations(log)
       .filter((a) => a.date >= start && a.date <= end)
       .map((a) => ({ ...a, log })),
   );

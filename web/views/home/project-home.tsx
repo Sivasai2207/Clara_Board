@@ -14,6 +14,7 @@ import { Button } from '../../components/ui.js';
 import { CheckIcon, CloseIcon } from '../../icons.js';
 import { plural } from '../../lib/format.js';
 import { canChange, useClara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
 import { formatRoute } from '../../state/router.js';
 import { isRefusal } from '../../state/store.js';
 import { Line } from '../activity/line.js';
@@ -212,7 +213,9 @@ function Head() {
       {idea === undefined ? null : line === undefined ? (
         <p class="ph-brief ph-quiet">
           No brief yet.{' '}
-          <a href={formatRoute({ view: 'idea', params: {} })}>Write what the project is for</a>
+          {(!organizationProject() || organizationProject()?.admin) && (
+            <a href={formatRoute({ view: 'idea', params: {} })}>Write what the project is for</a>
+          )}
         </p>
       ) : (
         <p class="ph-brief">
@@ -584,9 +587,9 @@ function PlanNotice() {
 export function ProjectHome() {
   return (
     <div class="ph">
-      <PlanNotice />
+      {(!organizationProject() || organizationProject()?.canManage) && <PlanNotice />}
       <Head />
-      <FirstStepsList />
+      {(!organizationProject() || organizationProject()?.admin) && <FirstStepsList />}
       <div class="ph-columns">
         <div class="ph-main">
           <div class="ph-pair">
@@ -598,7 +601,7 @@ export function ProjectHome() {
         </div>
         <div class="ph-side">
           <ThisWeek />
-          <Brain />
+          {(!organizationProject() || organizationProject()?.canManage) && <Brain />}
           <Recent />
         </div>
       </div>

@@ -44,11 +44,14 @@ import { createApp } from './app.js';
 import type { Assets } from './assets.js';
 import { isJson, isWrite, readBody, SECURITY_HEADERS, statusOf } from './http.js';
 import { liveBoard } from './live.js';
+import { organizationHostedApp } from './organization-hosted.js';
+import type { OrgOptions } from './organization-identity.js';
 
 export interface HostedOptions {
   /** `owner/name` of the repository holding the board (`CLARA_REPO`). */
   repo: string;
   workspace?: { owner: string };
+  organization?: OrgOptions;
   /** The branch holding the board (`CLARA_BRANCH`). */
   branch: string;
   /** The board's folder in the repository (`CLARA_PATH`). */
@@ -125,10 +128,10 @@ export function hostedOptionsFromEnv(env: Record<string, string | undefined>): H
   }
   const read = (env.CLARA_PUBLIC_READ ?? '').toLowerCase();
   const mode = env.CLARA_MODE || 'board';
-  if (!['board', 'workspace'].includes(mode))
+  if (!['board', 'workspace', 'organization'].includes(mode))
     throw fail(
       'INVALID_INPUT',
-      'CLARA_MODE must be board or workspace.',
+      'CLARA_MODE must be board, workspace or organization.',
       'Check the hosting settings.',
     );
   const owner = env.CLARA_ALLOWED_GITHUB_USERS?.trim();
@@ -158,7 +161,7 @@ export function hostedOptionsFromEnv(env: Record<string, string | undefined>): H
     );
   }
   if (
-    mode === 'workspace' &&
+    (mode === 'workspace' || mode === 'organization') &&
     env.VERCEL_ENV &&
     env.VERCEL_ENV !== 'production' &&
     (!env.CLARA_PREVIEW_REPO ||
@@ -171,8 +174,47 @@ export function hostedOptionsFromEnv(env: Record<string, string | undefined>): H
       'Set CLARA_PREVIEW_REPO to the isolated test repo, never production.',
     );
   }
+  if (
+    mode === 'organization' &&
+    (!validOrigin ||
+      ['1', 'true', 'yes'].includes(read) ||
+      !/^\d{1,20}$/.test(env.CLARA_OWNER_GITHUB_ID ?? '') ||
+      !/^\d{1,20}$/.test(env.GITHUB_APP_ID ?? '') ||
+      !/^\d{1,20}$/.test(env.GITHUB_APP_INSTALLATION_ID ?? '') ||
+      !env.GITHUB_APP_PRIVATE_KEY ||
+      !/^\d{1,16}$/.test(env.CLARA_REPO_ID ?? '') ||
+      !Number.isSafeInteger(Number(env.CLARA_REPO_ID)) ||
+      Number(env.CLARA_REPO_ID) <= 0)
+  )
+    throw fail(
+      'INVALID_INPUT',
+      'Organization mode needs HTTPS, private access, owner GitHub ID and GitHub App credentials.',
+      'Review the v1.3 deployment guide.',
+    );
+  if (
+    mode === 'organization' &&
+    env.VERCEL_ENV &&
+    env.VERCEL_ENV !== 'production' &&
+    env.CLARA_PREVIEW_REPO_ID !== env.CLARA_REPO_ID
+  )
+    throw fail(
+      'INVALID_INPUT',
+      'Preview must use its separately verified repository ID.',
+      'Set CLARA_PREVIEW_REPO_ID.',
+    );
   return {
     repo,
+    ...(mode === 'organization'
+      ? {
+          organization: {
+            ownerGithubId: env.CLARA_OWNER_GITHUB_ID ?? '',
+            repoId: env.CLARA_REPO_ID ?? '',
+            appId: env.GITHUB_APP_ID ?? '',
+            installationId: env.GITHUB_APP_INSTALLATION_ID ?? '',
+            privateKey: env.GITHUB_APP_PRIVATE_KEY ?? '',
+          },
+        }
+      : {}),
     ...(mode === 'workspace' && owner ? { workspace: { owner } } : {}),
     branch,
     path: env.CLARA_PATH || '.clara',
@@ -306,6 +348,7 @@ function page(title: string, lines: string[], status: number): Response {
 
 /** The hosted app: Clara's API and web app, GitHub sign-in, and MCP over HTTP. */
 export function hostedApp(options: HostedOptions): Hono {
+  if (options.organization) return organizationHostedApp(options);
   const api = (options.api ?? 'https://api.github.com').replace(/\/+$/, '');
   const web = (options.web ?? 'https://github.com').replace(/\/+$/, '');
   const request = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -476,6 +519,12 @@ export function hostedApp(options: HostedOptions): Hono {
     const key = await fingerprint(token);
     const reader = info.permissions?.push !== true;
     const root = storageFor(token, cacheFor(key), reader, '');
+    if (await root.read('organization/manifest.json'))
+      throw fail(
+        'NO_ACCESS',
+        'This data repository requires organization mode.',
+        'Use the v1.3 organization deployment.',
+      );
     const boardFor = (slug: string) => storageFor(token, cacheFor(key), reader, projectRoot(slug));
     return { reader, root, boardFor };
   };

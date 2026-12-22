@@ -7,6 +7,7 @@ import { Dialog } from '../components/dialog.js';
 import { ClaraIcon, KeyboardIcon, MoonIcon, SunIcon } from '../icons.js';
 import type { Theme } from '../lib/theme.js';
 import { useClara } from '../state/context.js';
+import { organizationProject } from '../state/organization.js';
 import { formatRoute } from '../state/router.js';
 import type { ViewEntry } from '../views/registry.js';
 
@@ -66,6 +67,18 @@ function Footer() {
   const connection = store.connection.value;
   return (
     <div class="sidebar-footer">
+      {organizationProject() && (
+        <>
+          <a class="nav-item" href="/#/workspaces" title="Workspaces">
+            <ClaraIcon />
+            <span class="nav-label">Workspaces</span>
+          </a>
+          <a class="nav-item" href="/#/account" title="My account">
+            <ClaraIcon />
+            <span class="nav-label">Account</span>
+          </a>
+        </>
+      )}
       <p class={`connection connection-${connection}`} role="status">
         <span class="connection-dot" aria-hidden="true" />
         <span class="nav-label">{CONNECTION_WORDS[connection]}</span>
@@ -125,6 +138,18 @@ function Project() {
     </>
   );
   // From `clara serve`, the project's name leads to every project on this machine (D-166).
+  const org = organizationProject();
+  if (org)
+    return (
+      <a
+        class="project project-link"
+        href={'/#/workspaces/' + encodeURIComponent(org.workspaceId)}
+        title={'Switch projects in ' + org.workspaceName}
+      >
+        {inner}
+        <span class="visually-hidden">, switch projects</span>
+      </a>
+    );
   if (store.account.value?.hostedWorkspace)
     return (
       <a class="project project-link" href="/#/projects" title="Switch or manage projects">

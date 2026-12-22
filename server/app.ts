@@ -52,6 +52,11 @@ export interface LocalGuard {
 export interface AppOptions {
   /** Who is calling and on which board. Throws a ClaraError to turn the request away. */
   caller(request: Request): Caller | Promise<Caller>;
+  /** Hosted organization policy, never applied to local/legacy requests. */
+  authorizeOperation?(caller: Caller, name: string, input: unknown): void;
+  /** Do not expose raw storage paths or operation error internals in shared mode. */
+  safeErrors?: boolean;
+  filterOperation?(caller: Caller, name: string, value: unknown): unknown;
   /** The built web app. Without it, the API is served alone. */
   assets?: Assets;
   /** The board's changes as they happen, for `GET /api/events`. */
@@ -149,6 +154,33 @@ export function createApp(options: AppOptions): Hono {
   const answerError = (error: Error, c: Context): Response => {
     if (isClaraError(error)) {
       const { code, message, hint, details } = error;
+      if (options.safeErrors) {
+        const unsafe = [
+          'STORAGE_ERROR',
+          'GITHUB_ERROR',
+          'GIT_ERROR',
+          'INTERNAL',
+          'PARSE_ERROR',
+        ].includes(code);
+        const status = unsafe ? 503 : statusOf(error);
+        return c.json(
+          {
+            ok: false,
+            error: {
+              code,
+              message: unsafe
+                ? 'Clara could not verify the project data.'
+                : code === 'NO_ACCESS'
+                  ? 'This action is not available to your account.'
+                  : code === 'NOT_FOUND'
+                    ? 'Not found.'
+                    : message,
+              hint: unsafe ? 'Retry or ask your administrator.' : hint,
+            },
+          },
+          status as 400,
+        );
+      }
       return c.json({ ok: false, error: { code, message, hint, details } }, statusOf(error) as 400);
     }
     options.onBug?.(error);
@@ -270,6 +302,7 @@ export function createApp(options: AppOptions): Hono {
         return refuse(c, 'BAD_JSON');
       }
       const caller = await options.caller(c.req.raw);
+      options.authorizeOperation?.(caller, operation.name, input);
       const account = options.account?.(caller);
       if (account?.hostedWorkspace && account.canChange === false && !operation.readOnly)
         throw fail(
@@ -287,7 +320,9 @@ export function createApp(options: AppOptions): Hono {
               : await execute(operation, caller.session, caller.actor, input);
       return c.json({
         ok: true,
-        value: result.value,
+        value: options.filterOperation
+          ? options.filterOperation(caller, operation.name, result.value)
+          : result.value,
         version: result.version,
         changed: result.changed,
         events: result.events.map((event) => event.id),

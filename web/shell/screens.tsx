@@ -6,8 +6,9 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { AlertIcon, InfoIcon, LockIcon } from '../icons.js';
-import { utcStamp } from '../lib/format.js';
+import { actorName, utcStamp } from '../lib/format.js';
 import { useClara } from '../state/context.js';
+import { organizationProject } from '../state/organization.js';
 
 function Screen({
   icon,
@@ -120,7 +121,10 @@ function OtherTimers() {
           if (live) {
             setOther(
               body.value.filter(
-                (t) => t.slug !== new URLSearchParams(location.search).get('project'),
+                (t) =>
+                  t.slug !==
+                  (organizationProject()?.slug ??
+                    new URLSearchParams(location.search).get('project')),
               ),
             );
             setFailed(false);
@@ -154,7 +158,8 @@ function OtherTimers() {
       ))}
       {failed && (
         <p class="banner" role="status">
-          Other project timers could not be checked. <a href="/#/projects">Open workspace</a>
+          Other project timers could not be checked.{' '}
+          <a href={organizationProject() ? '/#/workspaces' : '/#/projects'}>Open workspace</a>
         </p>
       )}
     </>
@@ -186,7 +191,9 @@ export function Banners() {
       {account?.archived && (
         <p class="banner" role="note">
           <InfoIcon size={14} /> Archived project · read-only.{' '}
-          <a href="/#/projects">Restore from workspace</a>
+          <a href={organizationProject() ? '/#/workspaces' : '/#/projects'}>
+            Restore from workspace
+          </a>
         </p>
       )}
       {snapshot === undefined ? null : (
@@ -210,7 +217,7 @@ export function Banners() {
                   {store.board.value?.config.name} ({store.board.value?.config.key}) ·{' '}
                 </>
               )}
-              Signed in with GitHub as {store.me.value}
+              Signed in with GitHub as {actorName(store.me.value ?? '')}
               {account.repo === undefined ? null : <>, on {account.repo}</>}.{' '}
               {account.canChange === false && !account.archived ? (
                 <>

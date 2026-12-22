@@ -73,6 +73,11 @@ export interface TransactionContext {
   run?: string;
   /** How an operation that waits on something waits. Tests pass one that moves a fake clock. */
   sleep?(ms: number): Promise<void>;
+  resolveReportingTeam?(actor: string, date: string): string | null;
+  ownsReportingActor?(actor: string): boolean;
+  correctReportingTime?: boolean;
+  /** Authoritative project roster in hosted organization mode; does not rewrite config. */
+  organizationPeople?: readonly string[];
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -126,6 +131,10 @@ export class Transaction {
   /** The run Clara started that the caller works in, if any. */
   readonly run: string | undefined;
   readonly sleep: (ms: number) => Promise<void>;
+  readonly resolveReportingTeam: TransactionContext['resolveReportingTeam'];
+  readonly ownsReportingActor: TransactionContext['ownsReportingActor'];
+  readonly correctReportingTime: boolean;
+  private readonly organizationPeople: readonly string[] | undefined;
   /** The moment of the transaction, as a `Date`, an ISO timestamp and a `YYYY-MM-DD` date. */
   readonly now: Date;
   readonly ts: string;
@@ -172,6 +181,10 @@ export class Transaction {
     this.machine = context.machine;
     this.run = context.run;
     this.sleep = context.sleep ?? wait;
+    this.resolveReportingTeam = context.resolveReportingTeam;
+    this.ownsReportingActor = context.ownsReportingActor;
+    this.correctReportingTime = context.correctReportingTime ?? false;
+    this.organizationPeople = context.organizationPeople;
     this.now = context.env.clock.now();
     this.ts = isoSeconds(this.now);
     this.today = isoDate(this.now);
@@ -197,6 +210,15 @@ export class Transaction {
       'Finish the ticket, or block it with a question for the person.',
       { actor: this.actor, run: this.run },
     );
+  }
+
+  /** Active people in this project; membership is not persisted inside the native board. */
+  get eligiblePeople(): readonly string[] {
+    return this.organizationPeople ?? this.config.people;
+  }
+  /** Only hosted organization callers supply an authoritative roster policy. */
+  get organizationScoped(): boolean {
+    return this.organizationPeople !== undefined;
   }
 
   /** The config, with any change this transaction made. */

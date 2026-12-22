@@ -211,6 +211,9 @@ describe('what the source can reach (D15)', () => {
       webhooks,
       join('library', 'storage', 'github.ts'),
       join('server', 'hosted.ts'),
+      // Organization mode reaches only the configured GitHub OAuth and data API;
+      // the identity adapter receives an injected request function.
+      join('server', 'organization-hosted.ts'),
     ]);
     const code = (path: string) =>
       text(path)
