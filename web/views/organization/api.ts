@@ -41,6 +41,10 @@ export interface RosterMember {
   login: string;
   role: ScopedRole | 'OWNER' | 'ADMIN';
   access: 'DIRECT' | 'INHERITED';
+  directRole?: ScopedRole | null;
+  inherited?: boolean;
+  canEditDirectRole?: boolean;
+  canRemoveDirectAccess?: boolean;
   status: 'ACTIVE' | 'INVITED' | 'SUSPENDED';
   actor?: string;
 }

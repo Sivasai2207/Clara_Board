@@ -472,6 +472,28 @@ export function mayGrant(s: OrgSnapshot, u: OrgUser, scope: 'workspace' | 'proje
   scopeProject(s, u, p.workspaceId, id);
   return !p.archived && !findWorkspace(s, p.workspaceId).archived && manageProject(s, u, id);
 }
+function managesGrantScope(s: OrgSnapshot, u: OrgUser, scope: 'workspace' | 'project', id: string) {
+  return scope === 'workspace' ? manageWorkspace(s, u, id) : manageProject(s, u, id);
+}
+
+function grantTargetDenial(u: OrgUser, target: OrgUser): string | undefined {
+  if (!isAdmin(u)) {
+    if (target.role !== 'USER') return 'You do not have permission to do this.';
+    if (target.id === u.id) return 'A manager cannot modify their own grant.';
+  }
+  return undefined;
+}
+
+function managerGrantDenial(
+  u: OrgUser,
+  oldRole: ScopedRole | undefined,
+  newRole: ScopedRole | null,
+): string | undefined {
+  if ((oldRole === 'MANAGER' || newRole === 'MANAGER') && !isAdmin(u))
+    return 'Only an organization administrator may modify manager grants.';
+  return undefined;
+}
+
 export function changeGrant(
   s: OrgSnapshot,
   u: OrgUser,
@@ -483,21 +505,19 @@ export function changeGrant(
   cascade = false,
 ) {
   if (role === null) {
-    if (!(scope === 'workspace' ? manageWorkspace(s, u, id) : manageProject(s, u, id)))
-      return forbidden();
+    if (!managesGrantScope(s, u, scope, id)) return forbidden();
   } else if (!mayGrant(s, u, scope, id)) return forbidden();
   const target = lookupUser(s, uid);
   // Global administrators have inherited access and cannot be modified through scoped grants by scoped managers.
-  if (target.role !== 'USER' && !isAdmin(u)) return forbidden();
-  if (target.id === u.id && !isAdmin(u))
-    return forbidden('A manager cannot modify their own grant.');
+  const targetDenial = grantTargetDenial(u, target);
+  if (targetDenial) return forbidden(targetDenial);
   if (role !== null && target.status !== 'ACTIVE' && !(isAdmin(u) && target.status === 'INVITED'))
     return forbidden('Choose an active organization user.');
   const old = s.manifest.grants.find(
     (g) => g.scope === scope && g.scopeId === id && g.userId === uid,
   );
-  if ((role === 'MANAGER' || old?.role === 'MANAGER') && !isAdmin(u))
-    return forbidden('Only an organization administrator may modify manager grants.');
+  const managerDenial = managerGrantDenial(u, old?.role, role);
+  if (managerDenial) return forbidden(managerDenial);
   if (role === null) {
     // Workspace revocation is direct only unless explicitly requested and confirmed.
     if (scope === 'workspace' && cascade) {
@@ -539,7 +559,8 @@ export function changeGrant(
 
 export function rosterView(s: OrgSnapshot, u: OrgUser, scope: 'workspace' | 'project', id: string) {
   const canGrant = mayGrant(s, u, scope, id);
-  const ownOnly = scope === 'workspace' && !manageWorkspace(s, u, id);
+  const managesScope = managesGrantScope(s, u, scope, id);
+  const ownOnly = scope === 'workspace' && !managesScope;
   const list = (ownOnly ? [u] : s.manifest.users).filter(
     (p) =>
       p.status === 'ACTIVE' &&
@@ -549,16 +570,23 @@ export function rosterView(s: OrgSnapshot, u: OrgUser, scope: 'workspace' | 'pro
     const grant = s.manifest.grants.find(
       (g) => g.scope === scope && g.scopeId === id && g.userId === p.id,
     );
-    const inherited =
+    const inheritsProjectAccess =
       scope === 'project' && manageWorkspace(s, p, s.manifest.projectWorkspaces[id] ?? '');
+    const canManageDirect =
+      !!grant && !grantTargetDenial(u, p) && !managerGrantDenial(u, grant.role, null);
+    const alternateRole = grant?.role === 'MANAGER' ? 'MEMBER' : 'MANAGER';
     return {
       id: p.id,
       name: p.name,
       login: p.login,
       actor: actorId(p),
-      role: isAdmin(p) ? p.role : inherited ? 'MANAGER' : (grant?.role ?? 'MEMBER'),
+      role: isAdmin(p) ? p.role : inheritsProjectAccess ? 'MANAGER' : (grant?.role ?? 'MEMBER'),
+      directRole: grant?.role ?? null,
       access: grant ? 'DIRECT' : 'INHERITED',
-      inherited: inherited || isAdmin(p),
+      inherited: !grant || inheritsProjectAccess || isAdmin(p),
+      canEditDirectRole:
+        canGrant && canManageDirect && !managerGrantDenial(u, grant?.role, alternateRole),
+      canRemoveDirectAccess: managesScope && canManageDirect,
       status: p.status,
     };
   });

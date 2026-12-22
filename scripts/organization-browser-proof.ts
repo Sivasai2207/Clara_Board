@@ -332,7 +332,6 @@ try {
   await expect(returnHome).toHaveAttribute('href', '/');
   await returnHome.click();
   await expect(dana.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible();
-  await danaContext.close();
   const chenContext = await browser.newContext({
     ignoreHTTPSErrors: true,
     viewport: { width: 1440, height: 1000 },
@@ -604,16 +603,119 @@ try {
   await shot(current, '46_mobile_add_time');
   await current.getByRole('button', { name: 'Cancel', exact: true }).click();
   mark('Cold handler persisted org data; responsive widths and dark mode screenshots');
+  // Exercise the actual roster controls; fixture-only requests establish independent access.
+  const roster = (page: Page, login: string) =>
+    page.getByRole('row').filter({ has: page.getByText('@' + login, { exact: true }) });
+  const editRole = (row: ReturnType<typeof roster>) =>
+    row.getByRole('button', { name: 'Edit role', exact: true });
+  const removeMember = (row: ReturnType<typeof roster>) =>
+    row.getByRole('button', { name: 'Remove from project', exact: true });
+  await open(current, url(learning, ai, 'members'), 'Project people');
+  const aliceRow = roster(current, 'alice');
+  const ownerRow = roster(current, 'owner');
+  const roleDialog = current.getByRole('dialog');
+  await expect(ownerRow).toBeVisible();
+  await expect(editRole(ownerRow)).toHaveCount(0);
+  await expect(removeMember(ownerRow)).toHaveCount(0);
+  await current.setViewportSize({ width: 1440, height: 1000 });
+  await shot(current, '47_desktop_project_roster');
+  await current.setViewportSize({ width: 390, height: 844 });
+  expect(await current.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+  await shot(current, '47a_mobile_project_roster');
+  await editRole(aliceRow).click();
+  await expect(roleDialog.getByLabel('Role', { exact: true })).toHaveValue('MEMBER');
+  await roleDialog.getByLabel('Role', { exact: true }).selectOption('MANAGER');
+  await shot(current, '47b_mobile_edit_role_before_submission');
+  await roleDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await editRole(aliceRow).click();
+  await expect(roleDialog.getByLabel('Role', { exact: true })).toHaveValue('MEMBER');
+  await roleDialog.getByLabel('Role', { exact: true }).selectOption('MANAGER');
+  await roleDialog.getByRole('button', { name: 'Save role', exact: true }).click();
+  await expect(roleDialog).toHaveCount(0);
+  await expect(aliceRow.getByText('MANAGER', { exact: true })).toBeVisible();
+  await shot(current, '47c_mobile_edit_role_saved');
+
+  await open(alice, url(learning, ai, 'members'), 'Project people');
+  const aliceManagerRow = roster(alice, 'alice');
+  await expect(aliceManagerRow).toBeVisible();
+  await expect(removeMember(aliceManagerRow)).toHaveCount(0);
+  await expect(editRole(aliceManagerRow)).toHaveCount(0);
+  await expect(removeMember(roster(alice, 'dana'))).toBeVisible();
+  await expect(editRole(roster(alice, 'dana'))).toHaveCount(0);
+  const projectRoster = await raw(context, api(learning, ai) + '/members');
+  const danaId = projectRoster.members.find(
+    (member: { login: string }) => member.login === 'dana',
+  )?.id;
+  const aliceActor = projectRoster.members.find(
+    (member: { login: string }) => member.login === 'alice',
+  )?.actor;
+  expect(danaId).toBeTruthy();
+  expect(aliceActor).toBeTruthy();
+  await raw(context, api(learning, ai) + '/members/' + danaId, 'PUT', {
+    role: 'MANAGER',
+  });
+  await alice.reload();
+  await expect(roster(alice, 'dana').getByText('MANAGER', { exact: true })).toBeVisible();
+  await expect(removeMember(roster(alice, 'dana'))).toHaveCount(0);
+  await raw(context, api(learning, ai) + '/members/' + danaId, 'PUT', { role: 'MEMBER' });
+  await raw(context, '/api/workspaces/' + learning.id + '/members/' + danaId, 'PUT', {
+    role: 'MANAGER',
+  });
+  await current.reload();
+  const danaRow = roster(current, 'dana');
+  await expect(danaRow.getByText('MANAGER', { exact: true })).toBeVisible();
+  await editRole(danaRow).click();
+  await expect(roleDialog.getByLabel('Role', { exact: true })).toHaveValue('MEMBER');
+  await roleDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await removeMember(danaRow).click();
+  await roleDialog.getByRole('button', { name: 'Remove access', exact: true }).click();
+  await expect(roleDialog).toHaveCount(0);
+  await expect(danaRow.getByText('From workspace role', { exact: true })).toBeVisible();
+  await expect(removeMember(danaRow)).toHaveCount(0);
+  await open(dana, url(learning, ai, 'board'), 'Board');
+  await danaContext.close();
+  mark(
+    'Project People edits direct roles, cancels changes, protects owner/manager roles, and preserves inherited access',
+  );
+
+  await raw(
+    context,
+    '/api/ops/ticket.assign',
+    'POST',
+    { id: 'AIENG-1', assignee: aliceActor },
+    ai.slug,
+  );
+  const getTicket = () => raw(context, '/api/ops/ticket.get', 'POST', { id: 'AIENG-1' }, ai.slug);
+  const originalTicket = await getTicket();
+  expect(originalTicket.ticket.assignee).toBe(aliceActor);
   // Revocation while Alice has project open: a new native read must not retain stale board.
   await open(alice, url(learning, ai, 'board'), 'Board');
-  await raw(context, api(learning, ai) + '/members/' + fixture.aliceId, 'DELETE', {});
+  await removeMember(aliceRow).click();
+  await roleDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(removeMember(aliceRow)).toBeVisible();
+  await expect(alice.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+  await removeMember(aliceRow).click();
+  await shot(current, '47d_mobile_remove_before_submission');
+  await roleDialog.getByRole('button', { name: 'Remove access', exact: true }).click();
+  await expect(aliceRow).toHaveCount(0);
+  await shot(current, '47e_mobile_remove_confirmed');
   await expect(alice.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible({
     timeout: 30000,
   });
   await shot(alice, '47_revoked_user_returned_to_chooser');
   await open(alice, url(learning, ai, 'board'), 'Workspace access denied');
   await shot(alice, '48_revoked_deep_link_denied');
-  mark('Revoked access closes project on fresh stream and denies direct deep link');
+  await open(alice, url(personal, maya, 'board'), 'Board');
+  const remainingTicket = await getTicket();
+  expect(remainingTicket.ticket.assignee).toBe(aliceActor);
+  const retainedEffort = await raw(context, '/api/organization/effort?month=2026-10&groupBy=team');
+  expect(retainedEffort.totalMinutes).toBe(totalMinutes);
+  expect(retainedEffort.items).toEqual(report.items);
+  mark(
+    'Confirmed removal closes project, denies its deep link, and retains other access, assignments, and time',
+  );
   expect(errors).toEqual([]);
   writeFileSync(
     join(out, 'browser-results.json'),
