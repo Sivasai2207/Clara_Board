@@ -283,7 +283,7 @@ describe('createStore', () => {
     expect(store.config.value?.conductor.setup).toEqual([]);
   });
 
-  it('lets saved settings go when the board never shows their version', async () => {
+  it('keeps saved settings until a fresh board shows the latest state', async () => {
     const fake = fakeClient({
       'config.set': (input) => answer({ config: { conductor: { setup: input.value } } }, 'v9'),
     });
@@ -298,6 +298,13 @@ describe('createStore', () => {
     await store.act('config.set', { key: 'conductor.setup', value: ['npm ci'] });
     expect(store.config.value?.conductor.setup).toEqual(['npm ci']);
     time.advance(1000);
+    expect(store.config.value?.conductor.setup).toEqual(['npm ci']);
+    expect(fake.reconnects()).toBe(1);
+    fake.follower().board({
+      ...board('v10', []),
+      config: { conductor: { setup: ['npm test'] } } as unknown as BoardValue['config'],
+    });
+    expect(store.config.value?.conductor.setup).toEqual(['npm test']);
     expect(store.config.value).toBe(store.board.value?.config);
   });
 
@@ -324,25 +331,219 @@ describe('createStore', () => {
     expect(store.byId.value.get('CLA-1')?.status).toBe('todo');
   });
 
-  it('lifts a change after a while when the board never shows its version', async () => {
-    const fake = fakeClient({ 'ticket.update': () => answer({}, 'v7') });
+  it('waits for a causally fresh full board instead of dropping an acknowledged move on a timer', async () => {
+    const fake = fakeClient({ 'ticket.move': () => answer({}, 'v2') });
     const time = clock();
-    const store = createStore(fake.client, {
-      setTimeout: time.setTimeout,
-      clearTimeout: time.clearTimeout,
-      settleMs: 3000,
+    const store = createStore(fake.client, { ...time, settleMs: 3000 });
+    store.start();
+    fake.follower().board(board('v1', [card('CLA-1', 'a', { status: 'in_progress' })]));
+    await store.act(
+      'ticket.move',
+      { id: 'CLA-1', to: 'in_review' },
+      {
+        optimistic: [{ id: 'CLA-1', change: { status: 'in_review' } }],
+      },
+    );
+    time.advance(2999);
+    expect(fake.reconnects()).toBe(0);
+    time.advance(15001);
+    expect(store.byId.value.get('CLA-1')?.status).toBe('in_review');
+    expect(fake.reconnects()).toBe(1);
+    // A fresh, post-ack snapshot may legitimately include somebody else's move.
+    fake.follower().board(board('later-opaque-rev', [card('CLA-1', 'a', { status: 'done' })]));
+    expect(store.byId.value.get('CLA-1')?.status).toBe('done');
+    expect(fake.calls.filter(({ name }) => name === 'ticket.move')).toHaveLength(1);
+    store.stop();
+  });
+
+  it('keeps an acknowledged status when a second update of the same card is refused before the board catches up', async () => {
+    const fake = fakeClient({
+      'ticket.move': () => answer({}, 'v2'),
+      'ticket.update': () => {
+        throw new CallError('INVALID_INPUT', 'Update refused.', 'Try again.', 400);
+      },
     });
+    const time = clock();
+    const store = createStore(fake.client, time);
     store.start();
     fake.follower().board(board('v1', [card('CLA-1', 'a')]));
     await store.act(
+      'ticket.move',
+      { id: 'CLA-1', to: 'in_review' },
+      { optimistic: [{ id: 'CLA-1', change: { status: 'in_review' } }] },
+    );
+    const result = await store.act(
       'ticket.update',
       { id: 'CLA-1', priority: 'p0' },
       { optimistic: [{ id: 'CLA-1', change: { priority: 'p0' } }] },
     );
-    time.advance(2999);
-    expect(store.byId.value.get('CLA-1')?.priority).toBe('p0');
-    time.advance(1);
-    expect(store.byId.value.get('CLA-1')?.priority).toBe('p2');
+    expect(result).toBeInstanceOf(CallError);
+    expect(store.byId.value.get('CLA-1')).toMatchObject({ status: 'in_review', priority: 'p2' });
+    store.stop();
+  });
+
+  it.each(['refuse', 'commit'] as const)(
+    'never resurrects an earlier overlapping field when the newer write is reflected first (%s)',
+    async (outcome) => {
+      let resolveOld!: (a: Answer<unknown>) => void;
+      let refuseOld!: (e: Error) => void;
+      const fake = fakeClient({
+        first: () =>
+          new Promise((resolve, reject) => {
+            resolveOld = resolve;
+            refuseOld = reject;
+          }),
+        second: () => answer({}, 'opaque-B'),
+      });
+      const time = clock(),
+        store = createStore(fake.client, time);
+      store.start();
+      const other = card('CLA-2', 'b');
+      fake.follower().board(board('v1', [card('CLA-1', 'a'), other]));
+      const first = store.act(
+        'first',
+        {},
+        {
+          optimistic: [
+            { id: 'CLA-1', change: { status: 'in_progress', priority: 'p0' } },
+            { id: 'CLA-2', change: { priority: 'p1' } },
+          ],
+        },
+      );
+      await store.act(
+        'second',
+        {},
+        { optimistic: [{ id: 'CLA-1', change: { status: 'in_review' } }] },
+      );
+      fake.follower().patch(patch('v1', 'opaque-B', [card('CLA-1', 'a', { status: 'in_review' })]));
+      // The second write won the shared field; the older pending fields still have their own life.
+      expect(store.byId.value.get('CLA-1')).toMatchObject({ status: 'in_review', priority: 'p0' });
+      expect(store.byId.value.get('CLA-2')?.priority).toBe('p1');
+      if (outcome === 'refuse') {
+        refuseOld(new CallError('INVALID_INPUT', 'Refused.', 'Check again.', 400));
+        await first;
+        expect(store.byId.value.get('CLA-1')).toMatchObject({
+          status: 'in_review',
+          priority: 'p2',
+        });
+        expect(store.byId.value.get('CLA-2')?.priority).toBe('p2');
+      } else {
+        resolveOld(answer({}, 'actually-later'));
+        await first;
+        expect(store.byId.value.get('CLA-1')?.status).toBe('in_review');
+        fake
+          .follower()
+          .patch(
+            patch('opaque-B', 'actually-later', [
+              card('CLA-1', 'a', { status: 'in_progress', priority: 'p0' }),
+              card('CLA-2', 'b', { priority: 'p1' }),
+            ]),
+          );
+        expect(store.byId.value.get('CLA-1')).toMatchObject({
+          status: 'in_progress',
+          priority: 'p0',
+        });
+      }
+      store.stop();
+    },
+  );
+
+  it('coalesces confirmed writes, keeps acknowledgements after a refresh began, and never resends mutations', async () => {
+    const fake = fakeClient({
+      first: () => answer({}, 'A'),
+      second: () => answer({}, 'B'),
+      third: () => answer({}, 'C'),
+    });
+    const time = clock(),
+      store = createStore(fake.client, { ...time, settleMs: 100 });
+    store.start();
+    const one = card('CLA-1', 'a'),
+      two = card('CLA-2', 'b');
+    fake.follower().board(board('base', [one, two]));
+    await store.act('first', {}, { optimistic: [{ id: one.id, change: { status: 'in_review' } }] });
+    await store.act('second', {}, { optimistic: [{ id: two.id, change: { priority: 'p0' } }] });
+    time.advance(100);
+    expect(fake.reconnects()).toBe(1);
+    await store.act('third', {}, { optimistic: [{ id: two.id, change: { status: 'blocked' } }] });
+    time.advance(16000);
+    expect(fake.reconnects()).toBe(1);
+    fake.follower().connection('offline');
+    expect(store.byId.value.get(one.id)?.status).toBe('in_review');
+    fake.follower().board(board('later', [{ ...one, status: 'done' }, two]));
+    expect(store.byId.value.get(one.id)?.status).toBe('done');
+    expect(store.byId.value.get(two.id)).toMatchObject({ priority: 'p2', status: 'blocked' });
+    time.advance(100);
+    expect(fake.reconnects()).toBe(2);
+    fake.follower().board(board('C', [one, { ...two, status: 'blocked' }]));
+    expect(
+      fake.calls.filter((c) => ['first', 'second', 'third'].includes(c.name)).map((c) => c.name),
+    ).toEqual(['first', 'second', 'third']);
+    store.stop();
+  });
+
+  it.each(['stop', 'locked'] as const)(
+    'ignores late acknowledgements, queued boards and remaining write steps after %s',
+    async (ending) => {
+      let reply!: (answer: Answer<unknown>) => void;
+      const fake = fakeClient({
+        first: () => answer({}, 'A'),
+        pending: () =>
+          new Promise((r) => {
+            reply = r;
+          }),
+        never: () => answer({}, 'never'),
+      });
+      const time = clock(),
+        store = createStore(fake.client, { ...time, settleMs: 100 });
+      store.start();
+      const c = card('CLA-1', 'a');
+      fake.follower().board(board('base', [c]));
+      await store.act('first', {}, { optimistic: [{ id: c.id, change: { status: 'in_review' } }] });
+      const pending = store.actAll(
+        [
+          { name: 'pending', input: {} },
+          { name: 'never', input: {} },
+        ],
+        { optimistic: [{ id: c.id, change: { priority: 'p0' } }], done: 'Not a valid success' },
+      );
+      if (ending === 'stop') store.stop();
+      else fake.follower().connection('locked');
+      fake.follower().board(board('old-callback', [{ ...c, status: 'done' }]));
+      reply(answer({}, 'old-ack'));
+      expect(await pending).toBeInstanceOf(CallError);
+      expect(store.byId.value.get(c.id)).toMatchObject({ status: 'todo', priority: 'p2' });
+      expect(store.toasts.value.map((t) => t.message)).not.toContain('Not a valid success');
+      time.advance(16000);
+      expect(fake.reconnects()).toBe(0);
+      expect(fake.calls.filter((c) => c.name === 'never')).toHaveLength(0);
+      store.stop();
+    },
+  );
+
+  it('does not automatically replay an ambiguous failed write or claim it succeeded; later board truth wins', async () => {
+    const fake = fakeClient({
+      move: () => {
+        throw new CallError('OFFLINE', 'No response', 'Check the board', 0);
+      },
+    });
+    const time = clock(),
+      store = createStore(fake.client, time);
+    store.start();
+    const c = card('CLA-1', 'a');
+    fake.follower().board(board('base', [c]));
+    expect(
+      await store.act(
+        'move',
+        {},
+        { optimistic: [{ id: c.id, change: { status: 'in_review' } }], done: 'Saved.' },
+      ),
+    ).toBeInstanceOf(CallError);
+    expect(store.byId.value.get(c.id)?.status).toBe('todo');
+    expect(store.toasts.value.map((t) => t.message)).not.toContain('Saved.');
+    fake.follower().board(board('it-did-land', [{ ...c, status: 'in_review' }]));
+    expect(store.byId.value.get(c.id)?.status).toBe('in_review');
+    expect(fake.calls.filter((c) => c.name === 'move')).toHaveLength(1);
+    store.stop();
   });
 
   it('takes a change back when the board says no, with Clara’s message and hint', async () => {

@@ -169,7 +169,7 @@ describe('mostLinked', () => {
 });
 
 describe('firstSteps', () => {
-  const none = { brief: false, plans: 0, cards: [], chats: 0, runs: 0 };
+  const none = { brief: false, plans: 0, cards: [], chats: [], offersTicketChat: true };
   const ticked = (facts: Parameters<typeof firstSteps>[0]) =>
     firstSteps(facts)
       .steps.filter((step) => step.done)
@@ -187,11 +187,22 @@ describe('firstSteps', () => {
     expect(ticked({ ...none, plans: 1 })).toEqual(['plan']);
     expect(ticked({ ...none, cards: [card('CLA-1', { type: 'epic' })] })).toEqual(['plan']);
     expect(ticked({ ...none, cards: [card('CLA-1', { status: 'todo' })] })).toEqual(['ticket']);
-    expect(ticked({ ...none, chats: 1 })).toEqual(['chat']);
-    expect(ticked({ ...none, runs: 1 })).toEqual(['chat']);
+    expect(ticked({ ...none, chats: [{ role: 'ticket', ticket: 'CLA-1' }] })).toEqual(['chat']);
+    expect(ticked({ ...none, chats: [{ role: 'board' }], hasTicketChat: true })).toEqual(['chat']);
+    expect(ticked({ ...none, chats: [{ role: 'ticket', ticket: ' ' }] })).toEqual([]);
+    expect(ticked({ ...none, hasTicketChat: false })).toEqual([]);
+    expect(ticked({ ...none, offersTicketChat: false, hasTicketChat: true })).toEqual([]);
+    expect(ticked({ ...none, chats: [{ role: 'board' }, { role: 'ticket' }] })).toEqual([]);
     expect(ticked({ ...none, cards: [card('CLA-1', { status: 'in_review' })] })).toEqual([
       'ticket',
-      'chat',
+    ]);
+    for (const status of ['blocked', 'in_progress'] as const)
+      expect(ticked({ ...none, cards: [card('CLA-1', { status })] })).toEqual(['ticket']);
+    expect(firstSteps({ ...none, offersTicketChat: false }).steps.map((s) => s.key)).toEqual([
+      'brief',
+      'plan',
+      'ticket',
+      'review',
     ]);
   });
 
@@ -201,8 +212,8 @@ describe('firstSteps', () => {
       brief: true,
       plans: 1,
       cards: [card('CLA-1', { status: 'in_review' })],
-      chats: 1,
-      runs: 0,
+      chats: [{ role: 'ticket' as const, ticket: 'CLA-1', state: 'ended' }],
+      offersTicketChat: true,
     };
     expect(firstSteps(all).show).toBe(true);
     expect(ticked(all)).toEqual(['brief', 'plan', 'ticket', 'chat']);
