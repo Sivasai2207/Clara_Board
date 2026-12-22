@@ -314,7 +314,9 @@ try {
     .getByRole('button', { name: 'Grant access' })
     .click();
   await expect(current.getByRole('dialog', { name: 'Grant access' })).toHaveCount(0);
-  await expect(current.getByRole('link', { name: 'Learning / AI Engineer', exact: true })).toBeVisible();
+  await expect(
+    current.getByRole('link', { name: 'Learning / AI Engineer', exact: true }),
+  ).toBeVisible();
   await shot(current, '14_org_grant_saved');
   await grant(personal, maya, 'alice', '15');
   mark('Invitation and both central and project People grant flows confirmed');
