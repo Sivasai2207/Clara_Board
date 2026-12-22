@@ -12,12 +12,14 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { Card, Event } from '../../client/types.js';
 import { AskItem } from '../../components/ask.js';
-import { BlockedReply, blockerQuestion, Reply } from '../../components/reply.js';
+import { BlockedReply, Reply } from '../../components/reply.js';
 import { Actor, Button, EmptyState, Hidden, Skeleton, Time } from '../../components/ui.js';
 import { CheckIcon, StatusIcon } from '../../icons.js';
 import { actorName, criteriaMet, isAgent } from '../../lib/format.js';
+import { blockerQuestion } from '../../lib/needs.js';
 import { approveTicket, commentOn, requestChanges } from '../../state/actions.js';
 import { useClara } from '../../state/context.js';
+import { organizationProject } from '../../state/organization.js';
 import { formatRoute } from '../../state/router.js';
 
 /** The newest event of a kind on a ticket, from the events this page has seen. */
@@ -73,7 +75,7 @@ function Need({
   );
 }
 
-function Question({ card }: { card: Card }) {
+function Question({ card, readOnly }: { card: Card; readOnly: boolean }) {
   const clara = useClara();
   const me = clara.store.me.value;
   const blocked = newest(clara.store.events.value, card.id, 'blocked');
@@ -92,7 +94,7 @@ function Question({ card }: { card: Card }) {
         </Hidden>
         {question ?? 'Blocked, with no question given. A status note keeps it blocked.'}
       </p>
-      {me === undefined || isAgent(me) ? (
+      {readOnly ? null : me === undefined || isAgent(me) ? (
         <p class="need-note">Only a person answers a question.</p>
       ) : (
         <BlockedReply card={card} />
@@ -101,7 +103,7 @@ function Question({ card }: { card: Card }) {
   );
 }
 
-function Review({ card }: { card: Card }) {
+function Review({ card, readOnly }: { card: Card; readOnly: boolean }) {
   const clara = useClara();
   const me = clara.store.me.value;
   const [approving, setApproving] = useState(false);
@@ -115,55 +117,61 @@ function Review({ card }: { card: Card }) {
       {summary === undefined ? null : <p class="need-text">{summary}</p>}
       <p class="need-facts">
         {criteriaMet(done, total)}
-        {own ? ' This is your own work: approving it is recorded as a self-approval.' : null}
+        {own && !readOnly
+          ? ' This is your own work: approving it is recorded as a self-approval.'
+          : null}
       </p>
-      <Reply
-        draft={`changes:${card.id}`}
-        open="Request changes"
-        label={`What to change on ${card.id}`}
-        placeholder="What to change; the holder keeps the ticket"
-        send="Request changes"
-        onSend={(note) => requestChanges(clara, card, note)}
-        beside={
-          <Button
-            size="sm"
-            kind="primary"
-            icon={<CheckIcon size={14} />}
-            disabled={approving}
-            onClick={async () => {
-              setApproving(true);
-              await approveTicket(clara, card);
-              setApproving(false);
-            }}
-          >
-            Approve
-          </Button>
-        }
-        after={
-          <a
-            class="button button-quiet button-sm"
-            href={formatRoute({ view: 'review', params: { ticket: card.id } })}
-          >
-            Changes and checks
-          </a>
-        }
-      />
+      {!readOnly && (
+        <Reply
+          draft={`changes:${card.id}`}
+          open="Request changes"
+          label={`What to change on ${card.id}`}
+          placeholder="What to change; the holder keeps the ticket"
+          send="Request changes"
+          onSend={(note) => requestChanges(clara, card, note)}
+          beside={
+            <Button
+              size="sm"
+              kind="primary"
+              icon={<CheckIcon size={14} />}
+              disabled={approving}
+              onClick={async () => {
+                setApproving(true);
+                await approveTicket(clara, card);
+                setApproving(false);
+              }}
+            >
+              Approve
+            </Button>
+          }
+          after={
+            <a
+              class="button button-quiet button-sm"
+              href={formatRoute({ view: 'review', params: { ticket: card.id } })}
+            >
+              Changes and checks
+            </a>
+          }
+        />
+      )}
     </Need>
   );
 }
 
-function Mention({ card, event }: { card: Card; event: Event }) {
+function Mention({ card, event, readOnly }: { card: Card; event: Event; readOnly: boolean }) {
   const clara = useClara();
   return (
     <Need card={card} who={event.actor} says="mentioned you" when={event.ts}>
       <p class="need-text need-comment">{textOf(event, 'text') ?? ''}</p>
-      <Reply
-        draft={`reply:${card.id}:${event.id}`}
-        open="Reply"
-        label={`Reply on ${card.id} to ${actorName(event.actor)}`}
-        placeholder={`Reply on ${card.id}; @name brings someone in`}
-        onSend={(text) => commentOn(clara, card, text)}
-      />
+      {!readOnly && (
+        <Reply
+          draft={`reply:${card.id}:${event.id}`}
+          open="Reply"
+          label={`Reply on ${card.id} to ${actorName(event.actor)}`}
+          placeholder={`Reply on ${card.id}; @name brings someone in`}
+          onSend={(text) => commentOn(clara, card, text)}
+        />
+      )}
     </Need>
   );
 }
@@ -192,8 +200,13 @@ function Section({
 
 export function NeedsView() {
   const { store } = useClara();
+  const org = organizationProject();
+  const account = store.account.value;
+  // The server's account describes the effective archive of both workspace and project.
+  const readOnly =
+    !!org && !(account?.signedIn && account.archived === false && account.canChange !== false);
   // Until the inbox first answers there is nothing to say either way.
-  const { asks, questions, reviews, mentions } = store.needs.value;
+  const { asks, questions, blockers, reviews, mentions } = store.needs.value;
   if (store.inbox.value === undefined && asks.length === 0) {
     return (
       <div class="needs" aria-busy="true">
@@ -201,7 +214,7 @@ export function NeedsView() {
       </div>
     );
   }
-  if (asks.length + questions.length + reviews.length + mentions.length === 0) {
+  if (asks.length + questions.length + blockers.length + reviews.length + mentions.length === 0) {
     return (
       <div class="needs">
         <EmptyState
@@ -212,8 +225,8 @@ export function NeedsView() {
             </a>
           }
         >
-          What agents ask leave to do, questions from blocked agents, work waiting for your review
-          and comments that mention you collect here.
+          What agents ask leave to do, questions, blocked tickets, work waiting for your review and
+          comments that mention you collect here.
         </EmptyState>
       </div>
     );
@@ -222,22 +235,27 @@ export function NeedsView() {
     <div class="needs">
       <Section id="needs-asks" title="Agents asking" count={asks.length}>
         {asks.map((ask) => (
-          <AskItem key={ask.id} ask={ask} />
+          <AskItem key={ask.id} ask={ask} readOnly={readOnly} />
         ))}
       </Section>
       <Section id="needs-questions" title="Questions" count={questions.length}>
         {questions.map((card) => (
-          <Question key={card.id} card={card} />
+          <Question key={card.id} card={card} readOnly={readOnly} />
+        ))}
+      </Section>
+      <Section id="needs-blockers" title="Blocked tickets" count={blockers.length}>
+        {blockers.map((card) => (
+          <Question key={card.id} card={card} readOnly={readOnly} />
         ))}
       </Section>
       <Section id="needs-reviews" title="Waiting for your review" count={reviews.length}>
         {reviews.map((card) => (
-          <Review key={card.id} card={card} />
+          <Review key={card.id} card={card} readOnly={readOnly || (!!org && !org.admin)} />
         ))}
       </Section>
       <Section id="needs-mentions" title="Mentions" count={mentions.length}>
         {mentions.map(({ card, event }) => (
-          <Mention key={event.id} card={card} event={event} />
+          <Mention key={event.id} card={card} event={event} readOnly={readOnly} />
         ))}
       </Section>
     </div>
