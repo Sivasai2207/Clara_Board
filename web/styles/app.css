@@ -1043,6 +1043,38 @@ code {
   gap: var(--clara-space-3);
 }
 
+/* Duration parts stay compact in modal, ticket sidebar and backlog forms. */
+.duration-select,
+.duration-inline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--clara-space-1);
+  min-width: 0;
+  width: 100%;
+}
+
+.duration-select {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.duration-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--clara-space-2);
+}
+
+.duration-fields :where(.select) {
+  min-width: 0;
+}
+
+.duration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--clara-space-1);
+}
+
 .form-footer {
   margin: var(--clara-space-1) calc(var(--clara-space-5) * -1) calc(var(--clara-space-5) * -1);
 }
