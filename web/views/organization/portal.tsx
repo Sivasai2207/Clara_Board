@@ -192,6 +192,8 @@ function Body({ parts, me }: { parts: string[]; me: Me }) {
     return (
       <Members
         base={workspaceApi(wid)}
+        orgAdmin={me.admin}
+        scopeId={wid}
         title="Workspace people"
         description="Direct and inherited workspace access."
         workspace

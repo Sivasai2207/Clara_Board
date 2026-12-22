@@ -33,6 +33,7 @@ import {
   Search,
   Table,
 } from './parts.js';
+import { EditPersonAccess, projectAccessLabel } from './person-access.js';
 import { PersonCredentials } from './person-credentials.js';
 
 const org = '/api/organization';
@@ -143,7 +144,8 @@ function invite(): FormSpec {
     })),
   };
 }
-export function People() {
+const roleLabel = (role: string) => (role === 'OWNER' ? 'Super Admin' : role);
+export function People({ me }: { me: Me }) {
   const [refresh, setRefresh] = useState(0),
     [query, setQuery] = useState(''),
     [status, setStatus] = useState(''),
@@ -152,9 +154,11 @@ export function People() {
     [spec, setSpec] = useState<FormSpec>(),
     [notice, setNotice] = useState(''),
     [linkOpen, setLinkOpen] = useState(false),
-    [linkStatus, setLinkStatus] = useState('');
+    [linkStatus, setLinkStatus] = useState(''),
+    [invitedId, setInvitedId] = useState<string>();
   const signInLink = new URL('/', location.origin).href;
   function showLink() {
+    setInvitedId(undefined);
     setLinkStatus('');
     setLinkOpen(true);
   }
@@ -189,7 +193,7 @@ export function People() {
     <>
       <Heading
         title="People"
-        description="Add GitHub users and manage organization roles. To edit or remove a project grant, open the project’s People screen or select Manage beside the user."
+        description="Add GitHub users. Choose Edit access to change a person’s organization role or project assignments."
         actions={
           <>
             <Button kind="secondary" onClick={showLink}>
@@ -227,7 +231,9 @@ export function People() {
             <select class="select" value={role} onChange={(e) => setRole(e.currentTarget.value)}>
               <option value="">All roles</option>
               {['OWNER', 'ADMIN', 'USER'].map((s) => (
-                <option key={s}>{s}</option>
+                <option key={s} value={s}>
+                  {roleLabel(s)}
+                </option>
               ))}
             </select>
           </label>
@@ -240,12 +246,19 @@ export function People() {
               heads={['Person', 'Organization role', 'Status', 'Project count', 'Actions']}
               rows={rows.map((u) => [
                 <Person name={u.name || u.login} login={u.login} />,
-                <Badge>{u.role}</Badge>,
+                <Badge>{roleLabel(u.role)}</Badge>,
                 <Badge>{u.status}</Badge>,
                 u.projectCount,
-                <a class="button button-secondary button-sm" href={personHref(u.id)}>
-                  Manage
-                </a>,
+                <div class="org-actions">
+                  <a class="button button-secondary button-sm" href={personHref(u.id)}>
+                    Manage
+                  </a>
+                  {u.role !== 'OWNER' && u.id !== me.user.id && (
+                    <a class="button button-secondary button-sm" href={personHref(u.id) + '/edit'}>
+                      Edit access
+                    </a>
+                  )}
+                </div>,
               ])}
               empty="No matching people on this page"
             />
@@ -272,10 +285,12 @@ export function People() {
       <FormModal
         spec={spec}
         close={() => setSpec(undefined)}
-        done={() => {
+        done={(value) => {
           setSpec(undefined);
           setRefresh((n) => n + 1);
-          setNotice('User added. Grant workspace or project access separately under Manage.');
+          const result = value as { id?: unknown } | null;
+          setInvitedId(typeof result?.id === 'string' ? result.id : undefined);
+          setNotice('User added with no project access. Choose Edit access to assign projects.');
           setLinkOpen(true);
           setLinkStatus('');
         }}
@@ -307,6 +322,11 @@ export function People() {
           />
         </label>
         {linkStatus && <p role="status">{linkStatus}</p>}
+        {invitedId && (
+          <p>
+            <a href={`${personHref(invitedId)}/edit`}>Edit access for this user</a>
+          </p>
+        )}
       </Dialog>
     </>
   );
@@ -377,7 +397,8 @@ function grantLabel(g: Grant, workspaces: WorkspaceCard[]) {
   }
   return 'Archived or unavailable scope';
 }
-export function PersonDetail({ me, id }: { me: Me; id: string }) {
+export function PersonDetail({ id, startEditing = false }: { id: string; startEditing?: boolean }) {
+  const [editing, setEditing] = useState(startEditing);
   const [refresh, setRefresh] = useState(0),
     [spec, setSpec] = useState<FormSpec>(),
     [notice, setNotice] = useState('');
@@ -385,17 +406,24 @@ export function PersonDetail({ me, id }: { me: Me; id: string }) {
   const w = useResource<WorkspaceCard[]>('/api/workspaces?limit=100', refresh);
   const teams = useResource<TeamRow[]>(org + '/teams?limit=100', refresh);
   const u = r.data?.user;
-  const editable = u && u.role !== 'OWNER' && (u.role === 'USER' || me.user.role === 'OWNER');
+  const editable = r.data?.canEditRole;
+  function editingDone(saved = false) {
+    setEditing(false);
+    if (startEditing) history.replaceState(null, '', personHref(id));
+    if (saved) {
+      setNotice('Account access updated.');
+      setRefresh((n) => n + 1);
+    }
+  }
   return (
     <>
       <Heading
         title={u?.name || u?.login || 'Person'}
         description="Organization role, membership and assigned workspaces."
         actions={
-          u &&
-          editable && (
-            <Button kind="primary" onClick={() => setSpec(grantSpec(u.id, w.data ?? []))}>
-              Manage access
+          (editable || r.data?.canEditProjectAccess) && (
+            <Button kind="primary" onClick={() => setEditing(true)}>
+              Edit access
             </Button>
           )
         }
@@ -413,7 +441,7 @@ export function PersonDetail({ me, id }: { me: Me; id: string }) {
           <section class="org-surface">
             <Person name={u.name || u.login} login={u.login} />
             <div class="org-actions">
-              <Badge>{u.role}</Badge>
+              <Badge>{roleLabel(u.role)}</Badge>
               <Badge>{u.status}</Badge>
               <a
                 class="button button-secondary"
@@ -421,33 +449,7 @@ export function PersonDetail({ me, id }: { me: Me; id: string }) {
               >
                 View effort
               </a>
-              {editable && me.user.role === 'OWNER' && (
-                <Button
-                  onClick={() =>
-                    setSpec({
-                      title: 'Change organization role',
-                      description:
-                        'Admins can view all workspaces and manage access. Users can only open assigned projects.',
-                      fields: [
-                        {
-                          id: 'role',
-                          label: 'Organization role',
-                          initial: u.role,
-                          options: [
-                            { value: 'USER', label: 'User' },
-                            { value: 'ADMIN', label: 'Admin' },
-                          ],
-                        },
-                      ],
-                      submit: mutation(org + '/users/' + encode(u.id), 'PATCH', (v) => ({
-                        role: v.role,
-                      })),
-                    })
-                  }
-                >
-                  Change role
-                </Button>
-              )}
+              {u.role === 'OWNER' && <span class="org-muted">Protected organization owner</span>}
               {editable && u.status !== 'INVITED' && (
                 <Button
                   kind={u.status === 'ACTIVE' ? 'danger' : 'secondary'}
@@ -534,13 +536,20 @@ export function PersonDetail({ me, id }: { me: Me; id: string }) {
                   <Badge>Workspace</Badge>
                 </li>
               ))}
-              {r.data.projects?.map((p) => (
-                <li key={p.id}>
-                  <a href={projectHref(p.workspaceId, p.id)}>{p.name}</a>
-                  <Badge>Project</Badge>
-                </li>
-              ))}
             </ul>
+            <Table
+              heads={['Project', 'Direct role', 'Access']}
+              rows={r.data.projectAccess
+                .filter((p) => p.effective || p.directRole || p.accessSource)
+                .map((p) => [
+                  <a href={projectHref(p.workspaceId, p.id)}>
+                    {p.workspaceName} / {p.name}
+                  </a>,
+                  p.directRole ? <Badge>{p.directRole}</Badge> : '—',
+                  projectAccessLabel(p, u.role, u.status, !!p.directRole),
+                ])}
+              empty="No project access"
+            />
           </section>
           <section class="org-surface">
             <h2>Teams</h2>
@@ -560,6 +569,14 @@ export function PersonDetail({ me, id }: { me: Me; id: string }) {
             {!r.data.teams?.length && <p class="org-muted">No team membership.</p>}
           </section>
         </>
+      )}
+      {editing && r.data && (editable || r.data.canEditProjectAccess) && (
+        <EditPersonAccess
+          detail={r.data}
+          close={() => editingDone()}
+          done={() => editingDone(true)}
+          reload={() => setRefresh((n) => n + 1)}
+        />
       )}
       {editable && u && <PersonCredentials id={u.id} />}
       <FormModal
@@ -967,7 +984,7 @@ export function Settings({ me }: { me: Me }) {
         title="Organization settings"
         description="Portal identity, reporting timezone and access policy."
         actions={
-          me.user.role === 'OWNER' &&
+          me.admin &&
           r.data && (
             <Button
               kind="primary"
@@ -1023,8 +1040,8 @@ export function Settings({ me }: { me: Me }) {
             <dd>Server-managed private repository; no GitHub repository membership required.</dd>
             <dt>Security settings</dt>
             <dd>
-              Only the owner can change organization settings. Platform credential rotation is an
-              operator task.
+              Organization administrators can change the name and reporting timezone. Ownership and
+              platform credentials are protected.
             </dd>
           </dl>
         </section>
@@ -1051,7 +1068,11 @@ export function AdminScreen({ me, parts }: { me: Me; parts: string[] }) {
   const [, area, id, extra] = parts;
   switch (area) {
     case 'people':
-      return id ? <PersonDetail key={id} me={me} id={id} /> : <People />;
+      return id ? (
+        <PersonDetail key={id + ':' + (extra ?? '')} id={id} startEditing={extra === 'edit'} />
+      ) : (
+        <People me={me} />
+      );
     case 'teams':
       return <Teams key={id ?? 'teams'} {...(id ? { id } : {})} />;
     case 'access':
