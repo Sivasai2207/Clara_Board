@@ -9,6 +9,11 @@
 import type { Ticket } from '../../library/model/types.js';
 import type { Ask, Card, Event } from '../client/types.js';
 
+/** A manually blocked ticket has no question to answer; its note must not resume work. */
+export function blockerQuestion(card: Card): string | undefined {
+  return card.blocked_question?.trim() || card.blocked_reason?.trim() || undefined;
+}
+
 /** What `activity.inbox` answers. */
 export interface Inbox {
   blocked: Ticket[];
@@ -21,13 +26,21 @@ export interface Needs {
   asks: Ask[];
   /** Blocked tickets with the question that blocks them. */
   questions: Card[];
+  /** Manually blocked tickets with no question to answer. */
+  blockers: Card[];
   /** Work in review the person may approve. */
   reviews: Card[];
   /** Comments naming the person, newest first, with the ticket each is on. */
   mentions: { card: Card; event: Event }[];
 }
 
-export const NOTHING_NEEDED: Needs = { asks: [], questions: [], reviews: [], mentions: [] };
+export const NOTHING_NEEDED: Needs = {
+  asks: [],
+  questions: [],
+  blockers: [],
+  reviews: [],
+  mentions: [],
+};
 
 /**
  * The inbox as the board now stands. A ticket the board no longer shows, or has moved out of
@@ -59,9 +72,11 @@ export function needsOf(
       return card === undefined || actedSince(ticket.id, event.ts) ? [] : [{ card, event }];
     })
     .sort((a, b) => Date.parse(b.event.ts) - Date.parse(a.event.ts));
+  const blocked = inbox.blocked.flatMap((ticket) => still(ticket, 'blocked'));
   return {
     asks,
-    questions: inbox.blocked.flatMap((ticket) => still(ticket, 'blocked')),
+    questions: blocked.filter((card) => blockerQuestion(card) !== undefined),
+    blockers: blocked.filter((card) => blockerQuestion(card) === undefined),
     reviews: inbox.review.flatMap((ticket) => still(ticket, 'in_review')),
     mentions,
   };
@@ -72,6 +87,7 @@ export function countNeeds(needs: Needs): number {
   return new Set([
     ...needs.asks.map((ask) => ask.ticket),
     ...needs.questions.map((card) => card.id),
+    ...needs.blockers.map((card) => card.id),
     ...needs.reviews.map((card) => card.id),
     ...needs.mentions.map((mention) => mention.card.id),
   ]).size;
