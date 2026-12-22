@@ -29,15 +29,14 @@ import {
 import { registerEffortRoutes } from './organization-effort.js';
 import { githubIdentityProvider } from './organization-identity.js';
 import { registerMcpRoutes } from './organization-mcp.js';
-import {
-  readWaiting,
-  waitingCookie,
-  waitingIdentity,
-  waitingSeconds,
-  waitingView,
-} from './organization-onboarding.js';
+import { readWaiting, waitingCookie, waitingView } from './organization-onboarding.js';
 import { registerOrgRoutes } from './organization-routes.js';
-import { acceptIdentity, type OrgSigned, sessionUser } from './organization-session.js';
+import {
+  acceptIdentity,
+  type OrgSigned,
+  registrationFull,
+  sessionUser,
+} from './organization-session.js';
 
 function boardContext(session: Session) {
   const value = contexts.get(session);
@@ -107,7 +106,9 @@ function loginProblem(error: unknown): Response {
   const status = problem(error).status;
   const reason =
     status === 403
-      ? 'This GitHub account does not have access. Ask an administrator for an invitation.'
+      ? isClaraError(error) && error.message === registrationFull
+        ? registrationFull
+        : 'This GitHub account cannot sign in. Ask an administrator to review your access.'
       : status === 503
         ? 'Clara could not verify access. Try again shortly.'
         : 'Sign-in did not finish. Please start again.';
@@ -334,21 +335,8 @@ export function organizationHostedApp(options: HostedOptions): Hono {
       if (typeof token !== 'string') throw fail('NO_ACCESS', 'Sign-in denied.', 'Try again.');
       const id = await provider.current(token),
         st = await store();
-      const s = await snap(st);
-      if (!s.manifest.users.some((u) => u.githubId === id.id)) {
-        // Preserve proof of identity, not an active login or a project grant.
-        c.res.headers.append('set-cookie', setCookie(cookie, '', 0));
-        c.res.headers.append(
-          'set-cookie',
-          setCookie(
-            waitingCookie,
-            await seal.seal(waitingCookie, waitingIdentity(id, now()), waitingSeconds),
-            waitingSeconds,
-          ),
-        );
-        return c.redirect('/#/workspaces', 302);
-      }
-      const u = await acceptIdentity(st, id);
+      await snap(st);
+      const u = await acceptIdentity(st, id, 'oauth');
       c.res.headers.append('set-cookie', setCookie(waitingCookie, '', 0));
       c.res.headers.append('set-cookie', (await issueSession(u, now())).header);
       return c.redirect(safeReturn(expected.returnPath?.slice(1)), 302);
@@ -385,7 +373,7 @@ export function organizationHostedApp(options: HostedOptions): Hono {
     )
       throw fail('NO_ACCESS', 'No active invitation.', 'Ask an administrator.');
     // Re-check identity and invitation inside acceptIdentity's revision-checked write.
-    const u = await acceptIdentity(st, candidate.identity, true);
+    const u = await acceptIdentity(st, candidate.identity, 'invitation');
     const issued = await issueSession(u, now());
     c.res.headers.append('set-cookie', issued.header);
     c.res.headers.append('set-cookie', setCookie(waitingCookie, '', 0));
