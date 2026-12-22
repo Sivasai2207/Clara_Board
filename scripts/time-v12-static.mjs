@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, resolve } from 'node:path';
@@ -31,10 +32,12 @@ const server = createServer(async (req, res) => {
     res.end('Not found');
   }
 });
-await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const site = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('Expected a TCP fixture listener.');
+  const site = `http://127.0.0.1:${address.port}`;
   browser = await chromium.launch({
     executablePath: process.env.CLARA_CHROMIUM ?? '/tmp/chromium',
     headless: true,
