@@ -125,6 +125,13 @@ export const ReviewIcon: Icon = (p) => (
   </Svg>
 );
 
+export const PersonIcon: Icon = (p) => (
+  <Svg {...p}>
+    <circle cx="8" cy="5" r="2.5" />
+    <path d="M3 13.5a5 5 0 0 1 10 0" />
+  </Svg>
+);
+
 export const RunsIcon: Icon = (p) => (
   <Svg {...p}>
     <circle cx="8" cy="8" r="6" />
