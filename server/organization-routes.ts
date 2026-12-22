@@ -23,7 +23,6 @@ import {
   editWorkspace,
   editWorkspaceSchema,
   endMembership,
-  endMembershipSchema,
   findTeam,
   grantSchema,
   invalid,
@@ -130,10 +129,15 @@ const adminUser = (s: OrgSnapshot, target: OrgUser) => ({
   ...target,
   projectCount: projects(s).filter((p) => canProject(s, target, p.id)).length,
 });
-const rosterPage = (c: Context, r: ReturnType<typeof rosterView>) => ({
-  ...r,
-  members: page(c, stable(r.members)),
-});
+const rosterPage = (c: Context, r: ReturnType<typeof rosterView>) => {
+  const q = query(c, 'q')?.trim().toLowerCase();
+  const matches = q
+    ? r.members.filter((m) =>
+        [m.name, m.login, m.role, m.access].join(' ').toLowerCase().includes(q),
+      )
+    : r.members;
+  return { ...r, total: matches.length, members: page(c, stable(matches)) };
+};
 
 export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): void {
   // Fresh branch/ACL checks; no positive permission snapshot carried between requests.
@@ -378,8 +382,7 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
     write(
       'team.member.end',
       (c) => `${p(c, 'tid')}/${p(c, 'uid')}`,
-      (s, u, _store, raw, c) =>
-        endMembership(s, u, p(c, 'tid'), p(c, 'uid'), parse(endMembershipSchema, raw).effectiveTo),
+      (s, u, _store, raw, c) => endMembership(s, u, p(c, 'tid'), p(c, 'uid'), raw),
     ),
   );
   app.get(

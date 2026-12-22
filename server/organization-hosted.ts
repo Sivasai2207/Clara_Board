@@ -4,7 +4,7 @@ import { fail, isClaraError } from '../library/errors.js';
 import { loadLog } from '../library/log/log.js';
 import { boardGet } from '../library/ops/board.js';
 import { execute, type Session } from '../library/ops/engine.js';
-import { canProject } from '../library/organization/authz.js';
+import { canProject, roster } from '../library/organization/authz.js';
 import { OrgStore } from '../library/organization/store.js';
 import {
   actorId,
@@ -458,16 +458,39 @@ export function organizationHostedApp(options: HostedOptions): Hono {
   // Freshly authorized snapshot per connection. No event payload from somebody else's time
   // and no additional data after revision changes; reconnect after a bounded interval.
   app.get('/api/events', async (c) => {
-    const { session, u } = await selected(c.req.raw);
+    const { session, u, s, p } = await selected(c.req.raw);
     const value = filteredBoardValue(
       boardContext(session),
       'board.get',
       (await execute(boardGet, session, actorId(u), {})).value,
     );
+    // Browser-only presentation metadata. Keep the general board operation and MCP contract
+    // unchanged. A reconnect replaces this projection from that session's authorized snapshot.
+    const people = roster(s, p.id);
+    const names = new Set<string>(),
+      duplicates = new Set<string>();
+    for (const person of people) {
+      const key = (person.name.trim() || person.login).toLowerCase();
+      if (names.has(key)) duplicates.add(key);
+      names.add(key);
+    }
+    const assigneeLabels = Object.fromEntries(
+      people.map((person) => {
+        const name = person.name.trim() || person.login;
+        return [
+          actorId(person),
+          {
+            display: duplicates.has(name.toLowerCase()) ? name + ' (@' + person.login + ')' : name,
+            login: person.login,
+          },
+        ];
+      }),
+    );
+    const board = { ...(value as Record<string, unknown>), assigneeLabels };
     await session.storage.version();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(new TextEncoder().encode(message('board', value)));
+        controller.enqueue(new TextEncoder().encode(message('board', board)));
         const timer = setTimeout(
           () => {
             try {
