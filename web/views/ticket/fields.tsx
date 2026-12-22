@@ -13,7 +13,7 @@ import { DurationSelect, validDuration } from '../../components/duration-select.
 import { PullRequest } from '../../components/pull-request.js';
 import { Button, Chip, Hidden, Mark } from '../../components/ui.js';
 import { CloseIcon, PriorityIcon, StatusIcon } from '../../icons.js';
-import { actorName, isAgent, priorityLabel, shortDate, statusLabel } from '../../lib/format.js';
+import { assigneeName, isAgent, priorityLabel, shortDate, statusLabel } from '../../lib/format.js';
 import { openPicker, type PickerKind, takeWhy, updateTicket } from '../../state/actions.js';
 import { type Clara, canChange, useClara } from '../../state/context.js';
 import { TicketTimeValues } from '../time/common.js';
@@ -262,7 +262,7 @@ function ReadFields({ front }: { front: Front }) {
       <Row label="Assignee">
         <span class="prop-static">
           {holder === undefined ? null : <Mark actor={holder} size="sm" />}
-          {holder === undefined ? 'Nobody' : actorName(holder)}
+          {holder === undefined ? 'Nobody' : assigneeName(board, holder)}
           {holder !== undefined && isAgent(holder) ? <Hidden> (agent)</Hidden> : null}
         </span>
       </Row>
@@ -428,14 +428,16 @@ export function Fields({ front, live }: { front: Front; live: boolean }) {
             id={id}
             name="Assignee"
             shortcut="a"
-            value={holder === undefined ? 'Nobody' : actorName(holder)}
+            value={holder === undefined ? 'Nobody' : assigneeName(board, holder)}
           >
             {holder === undefined ? null : <Mark actor={holder} size="sm" />}
-            {holder === undefined ? 'Nobody' : actorName(holder)}
+            {holder === undefined ? 'Nobody' : assigneeName(board, holder)}
             {holder !== undefined && isAgent(holder) ? <Hidden> (agent)</Hidden> : null}
           </PickerButton>
         ) : (
-          <span class="prop-static">{holder === undefined ? 'Nobody' : actorName(holder)}</span>
+          <span class="prop-static">
+            {holder === undefined ? 'Nobody' : assigneeName(board, holder)}
+          </span>
         )}
       </Row>
       <Row label="Priority">
