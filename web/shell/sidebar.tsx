@@ -58,9 +58,6 @@ function Nav({ views, onGo }: { views: readonly ViewEntry[]; onGo?: () => void }
   );
 }
 
-/** Clara's website, which links to its code on GitHub. */
-const CLARA_SITE = 'https://sherwinvishesh.github.io/clara/';
-
 function Footer() {
   const { store, ui } = useClara();
   const theme = ui.theme.value;
@@ -106,18 +103,6 @@ function Footer() {
         <KeyboardIcon />
         <span class="nav-label">Shortcuts</span>
       </button>
-      <a
-        class="nav-item"
-        href={CLARA_SITE}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Clara's website, in a new tab"
-      >
-        <ClaraIcon />
-        <span class="nav-label" aria-hidden="true">
-          Clara
-        </span>
-      </a>
     </div>
   );
 }
