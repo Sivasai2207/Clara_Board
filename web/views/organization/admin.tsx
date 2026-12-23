@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { AuditEvent, Grant } from '../../../library/organization/types.js';
 import { hm, validDate } from '../../../library/time/model.js';
 import { Dialog } from '../../components/dialog.js';
@@ -951,13 +951,17 @@ export function Teams({ id }: { id?: string }) {
   );
 }
 export function Audit() {
-  const [query, setQuery] = useState(''),
-    [offset, setOffset] = useState(0);
-  const r = useResource<AuditEvent[]>(org + '/audit?limit=50&offset=' + offset);
-  const rows =
-    r.data?.filter((e) =>
-      [e.actor, e.action, e.target, e.detail].join(' ').toLowerCase().includes(query.toLowerCase()),
-    ) ?? [];
+  const [query, setQuery] = useState('');
+  const [{ q, offset }, setPage] = useState({ q: '', offset: 0 });
+  const pending = query !== q;
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setPage({ q: query, offset: 0 }), 300);
+    return () => clearTimeout(timer);
+  }, [query, pending]);
+  const r = useResource<AuditEvent[]>(
+    pending ? undefined : `${org}/audit?limit=51&offset=${offset}&q=${encode(q)}`,
+  );
   return (
     <>
       <Heading
@@ -972,20 +976,20 @@ export function Audit() {
           <>
             <Table
               heads={['Time (UTC)', 'Actor', 'Action', 'Target', 'Detail']}
-              rows={auditRows(rows)}
+              rows={auditRows(r.data.slice(0, 50))}
             />
             <div class="org-actions">
               <Button
                 size="sm"
                 disabled={!offset}
-                onClick={() => setOffset((v) => Math.max(0, v - 50))}
+                onClick={() => setPage({ q, offset: Math.max(0, offset - 50) })}
               >
                 Previous
               </Button>
               <Button
                 size="sm"
-                disabled={r.data.length < 50}
-                onClick={() => setOffset((v) => v + 50)}
+                disabled={r.data.length <= 50}
+                onClick={() => setPage({ q, offset: offset + 50 })}
               >
                 Next
               </Button>
