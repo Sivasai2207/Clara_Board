@@ -729,7 +729,6 @@ export function Teams({ id }: { id?: string }) {
     org + '/teams' + (id ? '/' + encode(id) : '?limit=100'),
     refresh,
   );
-  const people = useResource<UserRow[]>(id ? org + '/users?limit=100' : undefined, refresh);
   const detail = id && !Array.isArray(r.data) ? r.data : undefined;
   const t = detail?.team;
   const teamForm = () =>
@@ -761,12 +760,7 @@ export function Teams({ id }: { id?: string }) {
           id: 'uid',
           label: 'Person',
           required: true,
-          options: [
-            { value: '', label: 'Select person' },
-            ...(people.data ?? [])
-              .filter((u) => u.status === 'ACTIVE')
-              .map((u) => ({ value: u.id, label: u.name || u.login })),
-          ],
+          type: 'active-person',
         },
         {
           id: 'from',
