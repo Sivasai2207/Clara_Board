@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Dialog } from '../../components/dialog.js';
 import { Button, EmptyState, Field, Mark, Skeleton } from '../../components/ui.js';
-import { orgRequest } from './api.js';
+import { encode, orgRequest, type UserRow, useResource } from './api.js';
 
 export function Heading({
   title,
@@ -131,7 +131,7 @@ export interface InputDef {
   label: string;
   initial?: string;
   hint?: string;
-  type?: 'text' | 'date' | 'number' | 'textarea';
+  type?: 'text' | 'date' | 'number' | 'textarea' | 'active-person';
   options?: { value: string; label: string }[];
   required?: boolean;
 }
@@ -142,6 +142,91 @@ export interface FormSpec {
   label?: string;
   danger?: boolean;
   submit: (values: Record<string, string>, key: string) => Promise<unknown>;
+}
+function ActivePersonPicker({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [offset, setOffset] = useState(0);
+  const q = query.trim();
+  const r = useResource<UserRow[]>(
+    '/api/organization/users?status=ACTIVE&limit=51&offset=' + offset + '&q=' + encode(q),
+  );
+  const rows = r.data?.slice(0, 50) ?? [];
+  const changePage = (next: number) => {
+    if (value) onChange('');
+    setOffset(next);
+  };
+  return (
+    <>
+      <input
+        class="input"
+        type="search"
+        aria-label="Search active people"
+        placeholder="Search name or GitHub login"
+        maxLength={120}
+        value={query}
+        onInput={(e) => {
+          const next = e.currentTarget.value;
+          if (next.trim() !== q) {
+            if (value) onChange('');
+            setOffset(0);
+          }
+          setQuery(next);
+        }}
+      />
+      <select
+        class="select"
+        id={id}
+        value={value}
+        disabled={!r.data || rows.length === 0}
+        onChange={(e) => onChange(e.currentTarget.value)}
+      >
+        <option value="">Select person</option>
+        {rows.map((u) => (
+          <option key={u.id} value={u.id}>
+            {u.name || u.login} (@{u.login})
+          </option>
+        ))}
+      </select>
+      {r.error ? (
+        <>
+          <p role="alert" class="field-message">
+            {r.error}
+          </p>
+          <Button size="sm" onClick={r.retry}>
+            Try again
+          </Button>
+        </>
+      ) : (
+        <p role="status" class="org-muted">
+          {!r.data
+            ? 'Loading people…'
+            : rows.length
+              ? 'Showing ' + (offset + 1) + '–' + (offset + rows.length)
+              : 'No active people found.'}
+        </p>
+      )}
+      <div class="org-actions">
+        <Button size="sm" disabled={!offset} onClick={() => changePage(Math.max(0, offset - 50))}>
+          Previous
+        </Button>
+        <Button
+          size="sm"
+          disabled={!r.data || r.data.length <= 50}
+          onClick={() => changePage(offset + 50)}
+        >
+          Next
+        </Button>
+      </div>
+    </>
+  );
 }
 export function FormModal({
   spec,
@@ -213,7 +298,13 @@ export function FormModal({
           label={f.label}
           {...(f.hint ? { hint: f.hint } : {})}
         >
-          {f.options ? (
+          {f.type === 'active-person' ? (
+            <ActivePersonPicker
+              id={'org-field-' + f.id}
+              value={values[f.id] ?? ''}
+              onChange={(v) => update(f.id, v)}
+            />
+          ) : f.options ? (
             <select
               class="select"
               id={'org-field-' + f.id}
