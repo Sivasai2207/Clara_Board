@@ -782,6 +782,40 @@ describe('organization management routes and ACL', () => {
     expect([200, 403]).toContain(replay.status);
     expect(JSON.stringify(await replay.json())).not.toContain('1000');
   });
+  it('finds all active team member candidates across user pages and excludes inactive accounts', async () => {
+    const t = testApp();
+    const { manifest } = await t.store.snapshot();
+    const users: OrgUser[] = Array.from({ length: 103 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      githubId: String(2000 + i),
+      login: `teamfixture-${i}`,
+      name: i === 100 ? 'Unique + name' : 'Duplicate name',
+      role: 'USER',
+      status: i === 101 ? 'INVITED' : i === 102 ? 'SUSPENDED' : 'ACTIVE',
+      authVersion: 1,
+      createdAt: t.env.clock.now().toISOString(),
+    }));
+    manifest.users.push(...users);
+    await t.root.commit(
+      [{ type: 'write', path: MANIFEST, content: JSON.stringify(manifest) }],
+      'seed synthetic candidates',
+    );
+    const url = '/api/organization/users?status=ACTIVE&limit=51&q=TEAMFIXTURE';
+    const expected = users
+      .filter((u) => u.status === 'ACTIVE')
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const first = await t.value(t.admin, url);
+    const second = await t.value(t.admin, url + '&offset=50');
+    const last = await t.value(t.owner, url + '&offset=100');
+    expect(first.map((u: OrgUser) => u.id)).toEqual(expected.slice(0, 51).map((u) => u.id));
+    expect(second.map((u: OrgUser) => u.id)).toEqual(expected.slice(50, 101).map((u) => u.id));
+    expect(last.map((u: OrgUser) => u.id)).toEqual(expected.slice(100).map((u) => u.id));
+    expect(await t.value(t.owner, url + '&offset=150')).toEqual([]);
+    const exact = '/api/organization/users?status=ACTIVE&q=' + encodeURIComponent('UNIQUE + NAME');
+    expect((await t.value(t.owner, exact)).map((u: OrgUser) => u.id)).toEqual([users[100]?.id]);
+    expect((await t.call(t.alice, url)).status).toBe(403);
+    expect((await t.call(undefined, url)).status).toBe(401);
+  });
   it('uses bounded pagination and rejects mismatched repeated create request', async () => {
     const t = testApp();
     const first = await t.call(t.owner, '/api/organization/users?limit=2');
