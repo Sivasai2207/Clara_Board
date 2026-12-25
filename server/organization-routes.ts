@@ -390,11 +390,17 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
     read(
       adminRead(async (_s, _u, store, c) => {
         const action = query(c, 'action'),
-          actor = query(c, 'actor');
+          actor = query(c, 'actor'),
+          q = query(c, 'q')?.trim().toLowerCase();
         return page(
           c,
           (await store.readAudit())
-            .filter((e) => (!action || e.action === action) && (!actor || e.actor === actor))
+            .filter(
+              (e) =>
+                (!action || e.action === action) &&
+                (!actor || e.actor === actor) &&
+                (!q || [e.actor, e.action, e.target, e.detail].join(' ').toLowerCase().includes(q)),
+            )
             .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)),
         );
       }),

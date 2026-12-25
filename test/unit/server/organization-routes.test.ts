@@ -127,6 +127,45 @@ function testApp() {
 }
 
 describe('organization management routes and ACL', () => {
+  it('searches audit history before paging without changing ordering, permissions or legacy reads', async () => {
+    const t = testApp();
+    const entries = Array.from({ length: 101 }, (_, i) => ({
+      id: String(i).padStart(3, '0'),
+      at: '2026-12-01T00:00:00Z',
+      actor: i < 50 ? 'first-actor' : 'second-actor',
+      action: 'scope.update',
+      target: i === 0 ? 'oldest+target&more' : 'ordinary',
+      detail: i < 51 ? 'some detail' : '',
+    }));
+    await t.root.commit(
+      entries.map((e) => ({
+        type: 'write',
+        path: `organization/audit/2026-12/${e.id}.json`,
+        content: JSON.stringify(e),
+      })),
+      'seed synthetic audit',
+    );
+    const revision = await t.root.version();
+    const url = '/api/organization/audit';
+    const read = (query: string) => t.value(t.admin, url + '?' + query);
+    const newest = [...entries].reverse();
+    expect(await read('limit=50')).toEqual(newest.slice(0, 50));
+    expect(await read('limit=51&offset=100&q=%20')).toEqual([entries[0]]);
+    expect(await read('q=%20OLDEST%2Btarget%26more%20')).toEqual([entries[0]]);
+    expect(await read('q=first-actor&limit=51')).toHaveLength(50);
+    expect(await read('q=DETAIL&limit=51')).toHaveLength(51);
+    expect(await read('q=detail&limit=51&offset=50')).toEqual([entries[0]]);
+    expect(await read('q=scope.update&actor=second-actor&action=scope.update&limit=51')).toEqual(
+      newest.slice(0, 51),
+    );
+    expect(await read('q=oldest&actor=second-actor')).toEqual([]);
+    expect(await read('q=oldest&action=scope.other')).toEqual([]);
+    expect(await read('q=.*')).toEqual([]);
+    expect((await t.call(t.owner, url + '?q=' + 'x'.repeat(121))).status).toBe(400);
+    expect((await t.call(t.alice, url + '?q=oldest')).status).toBe(403);
+    expect((await t.call(undefined, url + '?q=oldest')).status).toBe(401);
+    expect(await t.root.version()).toBe(revision);
+  });
   it('allows only active admins to create workspaces and projects; preserves native config', async () => {
     const t = testApp();
     const { w, a, ap } = await t.setup();
@@ -742,6 +781,40 @@ describe('organization management routes and ACL', () => {
     );
     expect([200, 403]).toContain(replay.status);
     expect(JSON.stringify(await replay.json())).not.toContain('1000');
+  });
+  it('finds all active team member candidates across user pages and excludes inactive accounts', async () => {
+    const t = testApp();
+    const { manifest } = await t.store.snapshot();
+    const users: OrgUser[] = Array.from({ length: 103 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      githubId: String(2000 + i),
+      login: `teamfixture-${i}`,
+      name: i === 100 ? 'Unique + name' : 'Duplicate name',
+      role: 'USER',
+      status: i === 101 ? 'INVITED' : i === 102 ? 'SUSPENDED' : 'ACTIVE',
+      authVersion: 1,
+      createdAt: t.env.clock.now().toISOString(),
+    }));
+    manifest.users.push(...users);
+    await t.root.commit(
+      [{ type: 'write', path: MANIFEST, content: JSON.stringify(manifest) }],
+      'seed synthetic candidates',
+    );
+    const url = '/api/organization/users?status=ACTIVE&limit=51&q=TEAMFIXTURE';
+    const expected = users
+      .filter((u) => u.status === 'ACTIVE')
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const first = await t.value(t.admin, url);
+    const second = await t.value(t.admin, url + '&offset=50');
+    const last = await t.value(t.owner, url + '&offset=100');
+    expect(first.map((u: OrgUser) => u.id)).toEqual(expected.slice(0, 51).map((u) => u.id));
+    expect(second.map((u: OrgUser) => u.id)).toEqual(expected.slice(50, 101).map((u) => u.id));
+    expect(last.map((u: OrgUser) => u.id)).toEqual(expected.slice(100).map((u) => u.id));
+    expect(await t.value(t.owner, url + '&offset=150')).toEqual([]);
+    const exact = '/api/organization/users?status=ACTIVE&q=' + encodeURIComponent('UNIQUE + NAME');
+    expect((await t.value(t.owner, exact)).map((u: OrgUser) => u.id)).toEqual([users[100]?.id]);
+    expect((await t.call(t.alice, url)).status).toBe(403);
+    expect((await t.call(undefined, url)).status).toBe(401);
   });
   it('uses bounded pagination and rejects mismatched repeated create request', async () => {
     const t = testApp();
