@@ -816,6 +816,55 @@ describe('organization management routes and ACL', () => {
     expect((await t.call(t.alice, url)).status).toBe(403);
     expect((await t.call(undefined, url)).status).toBe(401);
   });
+  it('filters grant picker roles and suspended accounts before paging while keeping invitations', async () => {
+    const t = testApp();
+    const { manifest } = await t.store.snapshot();
+    const users: OrgUser[] = Array.from({ length: 106 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      githubId: String(3000 + i),
+      login: `grantfixture-${i}`,
+      name: i === 104 ? 'Late + invite' : 'Duplicate name',
+      role: i < 3 ? 'ADMIN' : 'USER',
+      status: i < 5 && i >= 3 ? 'SUSPENDED' : i === 104 ? 'INVITED' : 'ACTIVE',
+      authVersion: 1,
+      createdAt: t.env.clock.now().toISOString(),
+    }));
+    manifest.users.push(...users);
+    await t.root.commit(
+      [{ type: 'write', path: MANIFEST, content: JSON.stringify(manifest) }],
+      'seed synthetic grant candidates',
+    );
+    const url = '/api/organization/users?role=USER&excludeSuspended=true&limit=51&q=GRANTFIXTURE';
+    const expected = users
+      .filter((u) => u.role === 'USER' && u.status !== 'SUSPENDED')
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const readIds = async (path: string) =>
+      (await t.value(t.owner, path)).map((u: OrgUser) => u.id);
+    expect(await readIds(url)).toEqual(expected.slice(0, 51).map((u) => u.id));
+    expect(await readIds(url + '&offset=50')).toEqual(expected.slice(50, 101).map((u) => u.id));
+    expect(await readIds(url + '&offset=100')).toEqual(expected.slice(100).map((u) => u.id));
+    expect(await readIds(url + '&offset=150')).toEqual([]);
+    expect(
+      await readIds(
+        '/api/organization/users?role=USER&excludeSuspended=true&q=' +
+          encodeURIComponent('LATE + INVITE'),
+      ),
+    ).toEqual([users[104]?.id]);
+    expect(await readIds(url + '&status=SUSPENDED')).toEqual([]);
+    expect(
+      await readIds(
+        '/api/organization/users?role=USER&excludeSuspended=false&status=SUSPENDED&q=grantfixture',
+      ),
+    ).toHaveLength(2);
+    expect(
+      await readIds('/api/organization/users?role=USER&status=SUSPENDED&q=grantfixture'),
+    ).toHaveLength(2);
+    expect((await t.call(t.owner, '/api/organization/users?excludeSuspended=maybe')).status).toBe(
+      400,
+    );
+    expect((await t.call(t.alice, url)).status).toBe(403);
+    expect((await t.call(undefined, url)).status).toBe(401);
+  });
   it('uses bounded pagination and rejects mismatched repeated create request', async () => {
     const t = testApp();
     const first = await t.call(t.owner, '/api/organization/users?limit=2');

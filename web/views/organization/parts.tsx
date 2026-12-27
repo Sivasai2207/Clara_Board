@@ -143,20 +143,24 @@ export interface FormSpec {
   danger?: boolean;
   submit: (values: Record<string, string>, key: string) => Promise<unknown>;
 }
-function ActivePersonPicker({
+export function ActivePersonPicker({
   id,
   value,
   onChange,
+  mode = 'active',
 }: {
   id: string;
   value: string;
   onChange: (v: string) => void;
+  mode?: 'active' | 'grant';
 }) {
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
   const q = query.trim();
+  const grantMode = mode === 'grant';
+  const filter = grantMode ? 'role=USER&excludeSuspended=true' : 'status=ACTIVE';
   const r = useResource<UserRow[]>(
-    '/api/organization/users?status=ACTIVE&limit=51&offset=' + offset + '&q=' + encode(q),
+    '/api/organization/users?' + filter + '&limit=51&offset=' + offset + '&q=' + encode(q),
   );
   const rows = r.data?.slice(0, 50) ?? [];
   const changePage = (next: number) => {
@@ -168,7 +172,7 @@ function ActivePersonPicker({
       <input
         class="input"
         type="search"
-        aria-label="Search active people"
+        aria-label={grantMode ? 'Search people for grants' : 'Search active people'}
         placeholder="Search name or GitHub login"
         maxLength={120}
         value={query}
@@ -210,10 +214,15 @@ function ActivePersonPicker({
             ? 'Loading people…'
             : rows.length
               ? 'Showing ' + (offset + 1) + '–' + (offset + rows.length)
-              : 'No active people found.'}
+              : grantMode
+                ? 'No people found for grants.'
+                : 'No active people found.'}
         </p>
       )}
-      <div class="org-actions">
+      <div
+        class="org-actions"
+        {...(grantMode ? { role: 'group', 'aria-label': 'Grant people pages' } : {})}
+      >
         <Button size="sm" disabled={!offset} onClick={() => changePage(Math.max(0, offset - 50))}>
           Previous
         </Button>
