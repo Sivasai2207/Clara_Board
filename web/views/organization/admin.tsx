@@ -22,6 +22,7 @@ import {
 } from './api.js';
 import { Effort } from './effort.js';
 import {
+  ActivePersonPicker,
   Badge,
   FormModal,
   type FormSpec,
@@ -640,26 +641,35 @@ export function Access() {
       <section class="org-surface">
         <div class="org-filters">
           <Search value={query} onChange={setQuery} label="Search grants" />
-          <label class="org-filter">
-            Grant user access
-            <select class="select" value={user} onChange={(e) => setUser(e.currentTarget.value)}>
-              <option value="">Select person</option>
-              {people.data
-                ?.filter((u) => u.role === 'USER' && u.status !== 'SUSPENDED')
-                .map((u) => (
-                  <option value={u.id} key={u.id}>
-                    {u.name || u.login} (@{u.login})
-                  </option>
-                ))}
-            </select>
-          </label>
+          <div class="org-filter">
+            <label for="grant-user">Grant user access</label>
+            <ActivePersonPicker
+              key={refresh}
+              id="grant-user"
+              mode="grant"
+              value={user}
+              onChange={setUser}
+            />
+          </div>
           <Button
             kind="primary"
-            disabled={!user}
-            onClick={() => setSpec(grantSpec(user, w.data ?? []))}
+            disabled={!user || !w.data}
+            onClick={() => {
+              if (w.data) setSpec(grantSpec(user, w.data));
+            }}
           >
             Grant access
           </Button>
+          {w.error && (
+            <div>
+              <p role="alert" class="field-message">
+                {w.error}
+              </p>
+              <Button size="sm" onClick={w.retry}>
+                Retry loading targets
+              </Button>
+            </div>
+          )}
         </div>
         {!r.data ? (
           <Load error={r.error} retry={r.retry} />
@@ -714,6 +724,7 @@ export function Access() {
         done={() => {
           setSpec(undefined);
           setNotice('Permissions updated.');
+          setUser('');
           setRefresh((n) => n + 1);
         }}
       />
