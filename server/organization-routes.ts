@@ -213,6 +213,7 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
         const q = query(c, 'q')?.toLowerCase(),
           role = query(c, 'role'),
           status = query(c, 'status'),
+          excludeSuspended = query(c, 'excludeSuspended'),
           team = query(c, 'team'),
           workspace = query(c, 'workspace');
         if (
@@ -220,6 +221,8 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
           (status && !['ACTIVE', 'INVITED', 'SUSPENDED'].includes(status))
         )
           return invalid('Unknown role or status.');
+        if (excludeSuspended !== undefined && !['true', 'false'].includes(excludeSuspended))
+          return invalid('Invalid excludeSuspended filter.');
         const today = ctx.env.clock.now().toISOString().slice(0, 10);
         return page(
           c,
@@ -229,6 +232,7 @@ export function registerOrgRoutes(app: Hono, ctx: OrganizationRoutesContext): vo
                 (!q || `${u.login} ${u.name}`.toLowerCase().includes(q)) &&
                 (!role || u.role === role) &&
                 (!status || u.status === status) &&
+                (excludeSuspended !== 'true' || u.status !== 'SUSPENDED') &&
                 (!team ||
                   s.manifest.memberships.some(
                     (m) =>
